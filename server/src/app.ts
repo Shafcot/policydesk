@@ -18,6 +18,7 @@ import { bookRouter } from './routes/book.js';
 import { adminRouter } from './routes/admin.js';
 import { growthRouter } from './routes/growth.js';
 import { publicRouter } from './routes/public.js';
+import { legalRouter } from './routes/legal.js';
 import { webhooks } from './integrations/webhooks.js';
 import { integrationsRouter, mediaRouter } from './routes/integrations.js';
 import { numbersRouter } from './routes/numbers.js';
@@ -83,6 +84,7 @@ export function createApp() {
   // Import bridge (data migrations): the old CRM's page opens this window and posts leads to it. It must keep
   // its link to the window that opened it, so it skips the usual "same-origin" opener isolation. The page itself
   // asks the admin to allow the sending website and uses the admin's own sign-in (see client/public/import-bridge.js).
+  app.use(legalRouter); // public privacy policy (/privacy)
   app.get('/import-bridge', (_req, res) => {
     res.removeHeader('Cross-Origin-Opener-Policy');
     res.type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bliss · Import bridge</title>

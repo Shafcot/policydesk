@@ -157,3 +157,15 @@ describe('lead totals', () => {
     expect(last.length).toBe(total % 5 || 5);
   });
 });
+
+describe('privacy policy page', () => {
+  it('is public, names the agency, and explains how to delete data', async () => {
+    const r = await request(app).get('/privacy');
+    expect(r.status).toBe(200);
+    expect(r.headers['content-type']).toContain('text/html');
+    expect(r.text).toContain('Privacy Policy');
+    expect(r.text).toContain('id="data-deletion"');
+    expect(r.text).toContain('Reply <b>STOP</b>');
+    expect((await request(app).get('/data-deletion')).status).toBe(200);
+  });
+});
