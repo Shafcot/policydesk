@@ -95,10 +95,19 @@ webhooks.post('/sendgrid/inbound', multer().none(), ah(async (req, res) => {
 type LeadIn = { firstName: string; lastName: string; phone: string; email?: string; company?: string; line?: string; zip?: string; extra?: Record<string, string> };
 const pickLine = (s?: string) => LINES.find((l) => l.toLowerCase() === (s ?? '').trim().toLowerCase()) ?? LINES.find((l) => (s ?? '').toLowerCase().includes(l.toLowerCase())) ?? 'Auto';
 
-async function intake(agencyId: string, source: string, l: LeadIn) {
-  if (!l.phone || last10(l.phone).length < 10) return { ok: false as const, reason: 'missing phone' };
-  if (await leadByPhone(l.phone, agencyId)) return { ok: true as const, duplicate: true };
-  const lead = await createLead(agencyId, { firstName: (l.firstName || 'Unknown').slice(0, 80), lastName: (l.lastName || '-').slice(0, 80), phone: l.phone, email: l.email && /@/.test(l.email) ? l.email : '', company: l.company, line: pickLine(l.line) as (typeof LINES)[number], source });
+/**
+ * Creates a lead from a webhook. Without a usable phone number the lead is refused, unless `allowNoPhone`
+ * (paid Meta leads must never be dropped): then it is kept, de-duplicated by email, and can't be dialled until a number is added.
+ */
+async function intake(agencyId: string, source: string, l: LeadIn, opts: { allowNoPhone?: boolean; note?: string } = {}) {
+  const email = l.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(l.email.trim()) ? l.email.trim() : '';
+  const hasPhone = !!l.phone && last10(l.phone).length >= 10;
+  if (!hasPhone && !opts.allowNoPhone) return { ok: false as const, reason: 'missing phone' };
+  if (!hasPhone && !email && !l.firstName) return { ok: false as const, reason: 'no name, phone or email' };
+  if (hasPhone && await leadByPhone(l.phone, agencyId)) return { ok: true as const, duplicate: true };
+  if (!hasPhone && email && await db.query.leads.findFirst({ where: and(eq(leads.agencyId, agencyId), sql`lower(${leads.email}) = ${email.toLowerCase()}`) })) return { ok: true as const, duplicate: true };
+  const lead = await createLead(agencyId, { firstName: (l.firstName || 'Unknown').slice(0, 80), lastName: (l.lastName || '-').slice(0, 80), phone: hasPhone ? l.phone : '', email, company: l.company, line: pickLine(l.line) as (typeof LINES)[number], source });
+  if (opts.note) await db.insert(notes).values({ leadId: lead.id, body: opts.note.slice(0, 5000) });
   // Extra form questions fill the agency's custom fields (matched by key, label or a common alias); the rest go in a note.
   const st = await getSettings(agencyId);
   const custom: Record<string, string> = l.zip ? { zip: l.zip } : {};
@@ -149,8 +158,8 @@ const F = {
   first: ['first_name', 'firstname', 'fname', 'given_name'],
   last: ['last_name', 'lastname', 'lname', 'surname', 'family_name'],
   full: ['full_name', 'fullname', 'contact_name', 'name'],
-  phone: ['phone', 'phone_number', 'phonenumber', 'primary_phone', 'home_phone', 'cell_phone', 'mobile_phone', 'day_phone', 'phone1', 'phone_1', 'mobile', 'cell', 'telephone', 'contact_phone', 'work_phone'],
-  email: ['email', 'email_address', 'emailaddress', 'primary_email', 'contact_email'],
+  phone: ['phone', 'phone_number', 'phonenumber', 'primary_phone', 'home_phone', 'cell_phone', 'mobile_phone', 'day_phone', 'phone1', 'phone_1', 'mobile', 'cell', 'telephone', 'contact_phone', 'work_phone', 'work_phone_number', 'business_phone', 'business_phone_number'],
+  email: ['email', 'email_address', 'emailaddress', 'primary_email', 'contact_email', 'work_email', 'business_email'],
   company: ['company', 'company_name', 'business_name'],
   line: ['line', 'product', 'insurance_type', 'coverage', 'lob', 'line_of_business', 'vertical', 'lead_type', 'product_type'],
   zip: ['zip', 'zip_code', 'postal_code', 'zipcode', 'postcode'],
@@ -181,6 +190,29 @@ webhooks.post('/leads/:key', json, form, ah(async (req, res) => {
   res.status(r.duplicate ? 200 : 201).json({ ok: true, duplicate: !!r.duplicate });
 }));
 
+type MetaLead = { error?: { message: string }; field_data?: { name: string; values?: string[] }[]; form_id?: string; campaign_name?: string; ad_name?: string; platform?: string; is_organic?: boolean };
+
+/** Insurance line for a Meta lead: from its coverage answer, else the form's name (business forms → General Liability). */
+export function metaLine(answers: string, formName: string) {
+  const t = `${answers} ${formName}`.toLowerCase();
+  if (/workers/.test(t)) return 'Workers Comp';
+  if (/restaurant|electric|roof|hvac|plumb|contractor|business|commercial|general liab|\bbop\b/.test(t)) return 'General Liability';
+  if (/\blife\b/.test(t)) return 'Life';
+  if (/renter/.test(t)) return 'Renters';
+  if (/home|house|property|condo/.test(t)) return 'Home';
+  if (/umbrella/.test(t)) return 'Umbrella';
+  return 'Auto';
+}
+export function metaLeadToLead(d: MetaLead, formName: string): LeadIn {
+  const fields = Object.fromEntries((d.field_data ?? []).map((x) => [x.name, x.values?.[0] ?? '']));
+  const l = fromFields(fields);
+  const coverage = Object.entries(fields).filter(([k]) => /cover|need|insurance|product/.test(k)).map(([, v]) => v).join(' ');
+  return { ...l, line: l.line || metaLine(coverage, formName) };
+}
+export function metaLeadNote(d: MetaLead, formName: string, leadgenId: string) {
+  return ['Meta lead' + (formName ? ` form: ${formName}` : ''), d.campaign_name ? `Campaign: ${d.campaign_name}` : d.is_organic ? 'Organic (not from an ad)' : '', d.ad_name ? `Ad: ${d.ad_name}` : '', d.platform ? `Platform: ${d.platform}` : '', `Meta lead ID: ${leadgenId}`].filter(Boolean).join('\n');
+}
+
 /** Facebook Lead Ads: verification handshake. */
 webhooks.get('/facebook', (req, res) => {
   const f = cfg.facebook();
@@ -200,10 +232,12 @@ webhooks.post('/facebook', json, ah(async (req, res) => {
   for (const entry of req.body?.entry ?? []) for (const ch of entry.changes ?? []) {
     if (ch.field !== 'leadgen' || !ch.value?.leadgen_id) continue;
     try {
-      const r = await fetch(`https://graph.facebook.com/${f.graphVersion}/${ch.value.leadgen_id}?access_token=${encodeURIComponent(f.pageToken)}`);
-      const data = await r.json() as { field_data?: { name: string; values: string[] }[] };
-      const fields = Object.fromEntries((data.field_data ?? []).map((x) => [x.name, x.values?.[0] ?? '']));
-      await intake(agencyId, 'Facebook Ads', fromFields(fields));
+      const graph = (path: string) => fetch(`https://graph.facebook.com/${f.graphVersion}/${path}${path.includes('?') ? '&' : '?'}access_token=${encodeURIComponent(f.pageToken)}`).then((r) => r.json());
+      const data = await graph(`${ch.value.leadgen_id}?fields=field_data,form_id,campaign_name,ad_name,platform,is_organic`) as MetaLead;
+      if (data.error) { console.error('facebook lead fetch failed', data.error.message); continue; }
+      const formName = data.form_id ? ((await graph(`${data.form_id}?fields=name`).catch(() => ({}))) as { name?: string }).name ?? '' : '';
+      const r = await intake(agencyId, 'Facebook Ads', metaLeadToLead(data, formName), { allowNoPhone: true, note: metaLeadNote(data, formName, ch.value.leadgen_id) });
+      if (!r.ok) console.error('facebook lead not added:', r.reason, ch.value.leadgen_id);
     } catch (e) { console.error('facebook lead fetch failed', e); }
   }
 }));
