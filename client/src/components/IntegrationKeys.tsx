@@ -1,6 +1,7 @@
 // Settings → Integrations: provider API keys entered in the app (stored encrypted on the server), connection tests,
 // and lead-vendor addresses.
 import { useState } from 'react';
+import type React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
 import { useLookups } from '../lib/hooks';
@@ -63,7 +64,11 @@ function KeyGroup({ g, open, onToggle }: { g: Group; open: boolean; onToggle: ()
                 <label htmlFor={id}>{f.label}{f.source === 'env' && <small className="muted"> · set on the server</small>}</label>
                 {f.multiline
                   ? <textarea id={id} className="input mono" rows={4} value={val} placeholder={ph} onChange={(e) => on(e.target.value)} spellCheck={false} />
-                  : <input id={id} className="input mono" type={f.secret ? 'password' : 'text'} autoComplete="off" value={val} placeholder={ph} onChange={(e) => on(e.target.value)} spellCheck={false} />}
+                  : <input id={id} name={`k-${f.key}`} className="input mono" type="text"
+                      // Masked with CSS rather than type="password", so browsers never offer saved sign-in passwords here.
+                      style={f.secret ? ({ WebkitTextSecurity: 'disc' } as React.CSSProperties) : undefined}
+                      autoComplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other"
+                      value={val} placeholder={ph} onChange={(e) => on(e.target.value)} spellCheck={false} />}
                 {f.hint && <small className="help">{f.hint}</small>}
               </div>
             );
