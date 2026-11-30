@@ -104,3 +104,20 @@ describe('caller ID verification', () => {
     expect(list.find((x: { number: string }) => x.number === n1).callerIdVerified).toBe(false);
   });
 });
+
+describe('outbox backlog', () => {
+  it('never sends a text that waited in the outbox for hours, and lists what went out through GoHighLevel', async () => {
+    const admin = await db.query.users.findFirst({ where: eq(users.email, ADMIN) });
+    const [lead] = await db.insert(leads).values({ agencyId: admin!.agencyId, firstName: 'Old', lastName: 'Queue', phone: freshPhone(), line: 'Auto', type: 'personal', source: 'Referral', agentId: ginaId }).$returningId();
+    await db.insert(messages).values({ leadId: lead.id, channel: 'sms', direction: 'out', body: 'Your quote is ready', automated: true, status: 'queued', createdAt: new Date(Date.now() - 3 * 864e5) });
+    const before = seen.filter((s) => s.path === '/conversations/messages').length;
+    await deliverQueued();
+    expect(seen.filter((s) => s.path === '/conversations/messages').length).toBe(before);
+    const m = await db.query.messages.findFirst({ where: eq(messages.leadId, lead.id) });
+    expect(m).toMatchObject({ status: 'failed' });
+    expect(m?.error).toContain('waited too long');
+    const sum = (await (await as(ADMIN)).get('/api/admin/messages/summary')).body;
+    expect(sum.ghlSent).toBeGreaterThan(0);
+    expect(sum.ghl.some((x: { body: string }) => x.body === 'Hi from Bliss')).toBe(true);
+  });
+});
