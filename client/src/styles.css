@@ -570,3 +570,8 @@ html{background:var(--bg)}
 .pager{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin-top:10px}
 .pager .help{margin:0}
 .page-input{width:72px;display:inline-block;margin:0 4px;padding:4px 6px;text-align:center}
+.del-entry{background:none;border:0;padding:0;font:inherit;font-size:11px;color:inherit;opacity:.65;cursor:pointer;text-decoration:underline}
+.del-entry:hover{opacity:1}
+.del-entry.danger{color:var(--bad);opacity:1;font-weight:600}
+.bubble.out .del-entry.danger{color:#fff}
+.del-entry-ask{font-size:11px}

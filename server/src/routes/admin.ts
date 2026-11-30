@@ -196,13 +196,14 @@ adminRouter.get('/team-emails', ah<AuthedRequest>(async (req, res) => {
 
 type Hit = { table: string; column: string; rows: number; sample: string[] };
 /** Every text column in the database that contains `q` (case-insensitive). */
-async function findText(q: string): Promise<Hit[]> {
+async function findText(q: string, regex = false): Promise<Hit[]> {
   const cols = await rowsOf<{ t: string; c: string }>(db, sql`select table_name as t, column_name as c from information_schema.columns
     where table_schema = database() and data_type in ('varchar','text','mediumtext','longtext','json','char','tinytext')`);
   const like = `%${q.toLowerCase()}%`;
   const hits: Hit[] = [];
   for (const { t, c } of cols) {
-    const rows = await rowsOf<{ v: string }>(db, sql`select cast(${sql.identifier(c)} as char) as v from ${sql.identifier(t)} where lower(cast(${sql.identifier(c)} as char)) like ${like} limit 200`);
+    const match = regex ? sql`cast(${sql.identifier(c)} as char) regexp ${q}` : sql`lower(cast(${sql.identifier(c)} as char)) like ${like}`;
+    const rows = await rowsOf<{ v: string }>(db, sql`select cast(${sql.identifier(c)} as char) as v from ${sql.identifier(t)} where ${match} limit 200`);
     if (rows.length) hits.push({ table: t, column: c, rows: rows.length, sample: rows.slice(0, 3).map((r) => String(r.v).slice(0, 160)) });
   }
   return hits;
@@ -210,12 +211,17 @@ async function findText(q: string): Promise<Hit[]> {
 adminRouter.get('/text-search', ah<AuthedRequest>(async (req, res) => {
   const q = String(req.query.q ?? '').trim();
   if (q.length < 4) throw badRequest('Search for at least 4 letters');
-  res.json({ hits: await findText(q) });
+  res.json({ hits: await findText(q, req.query.regex === 'true') });
 }));
 /** Deletes messages, notes, notifications and team emails that contain `q`. Anything else is only reported. */
 adminRouter.post('/text-purge', ah<AuthedRequest>(async (req, res) => {
-  const { q } = z.object({ q: z.string().trim().min(4) }).parse(req.body);
+  const { q, regex } = z.object({ q: z.string().trim().min(4), regex: z.boolean().default(false) }).parse(req.body);
   const like = `%${q.toLowerCase()}%`;
+  if (regex) {
+    // Messages only: a pattern such as a link with nothing after it.
+    const r = await db.execute(sql`delete from messages where body regexp ${q} or coalesce(subject,'') regexp ${q}`);
+    return res.json({ deleted: { messages: (r as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0 }, remaining: (await findText(q, true)).filter((h) => h.table === 'messages') });
+  }
   const deleted: Record<string, number> = {};
   const del = async (name: string, query: SQL) => { const r = await db.execute(query); deleted[name] = (r as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0; };
   await del('messages', sql`delete from messages where lower(body) like ${like} or lower(coalesce(subject,'')) like ${like}`);

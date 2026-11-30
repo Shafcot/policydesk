@@ -123,6 +123,25 @@ workRouter.post('/leads/:id/read', ah<AuthedRequest>(async (req, res) => {
   res.json({ ok: true });
 }));
 
+/** Deletes one text or email from a conversation (the lead's owner or the Super Admin). */
+workRouter.delete('/messages/:id', ah<AuthedRequest>(async (req, res) => {
+  const m = await db.query.messages.findFirst({ where: eq(messages.id, String(req.params.id)) });
+  if (!m) throw notFound('Message not found');
+  if (m.leadId) await getVisibleLead(req.user, m.leadId);
+  else if (req.user.role !== 'admin') throw forbidden('Only the Super Admin can delete this message');
+  await db.delete(messages).where(eq(messages.id, m.id));
+  res.json({ ok: true });
+}));
+
+/** Deletes one call entry from a lead's history (the lead's owner or the Super Admin). */
+workRouter.delete('/calls/:id', ah<AuthedRequest>(async (req, res) => {
+  const c = await db.query.calls.findFirst({ where: eq(calls.id, String(req.params.id)) });
+  if (!c) throw notFound('Call not found');
+  await getVisibleLead(req.user, c.leadId);
+  await db.delete(calls).where(eq(calls.id, c.id));
+  res.json({ ok: true });
+}));
+
 /** Text or email someone who isn't in Bliss yet (or find them if they are). New people are saved as a lead owned by the
  *  sender so replies land in the same conversation. No automations run for them. */
 workRouter.post('/messages/direct', ah<AuthedRequest>(async (req, res) => {
