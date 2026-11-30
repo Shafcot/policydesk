@@ -71,6 +71,17 @@ Use this when some agents keep their numbers on RingCentral. Twilio and RingCent
 - Texting from RingCentral numbers needs the numbers registered for business texting (10DLC) in RingCentral.
 - RingCentral allows up to 5 browser phones per line at once; each browser registers once and is reused.
 
+## 1c. GoHighLevel — texting from GoHighLevel numbers
+
+For numbers that stay in GoHighLevel (LC Phone) instead of being ported to Twilio. Texts to and from them go through GoHighLevel and are billed there.
+
+1. In GoHighLevel: **Settings → Private Integrations → Create new Integration** ("Bliss ERP"). Scopes: conversations (read/write), conversations/message (read/write), contacts (read/write), locations read, phone numbers read. Copy the `pit-…` key.
+2. In Bliss: **Settings → Integrations → GoHighLevel**: paste the key, the **Location ID** (the part after `/location/` in the GoHighLevel address bar) and any random text as **Reply webhook secret**. Save, then **Test connection**.
+3. **Settings → Phone numbers → Import from GoHighLevel**: adds every GoHighLevel number and gives each to the user it is named after (friendly name = the user's name). Assign the rest by hand.
+4. Replies: in GoHighLevel create a workflow — trigger **Customer Replied** (reply channel SMS) → action **Webhook**, method POST, URL `https://<your Bliss address>/webhooks/ghl?key=<Reply webhook secret>`.
+
+Calls: GoHighLevel doesn't let other apps place calls on its numbers. The Bliss dialer calls through Twilio and shows the agent's GoHighLevel number as caller ID once that number is verified in Twilio (Twilio Console → Phone Numbers → Verified Caller IDs); until then it uses the default caller ID. Calls *to* a GoHighLevel number keep ringing in GoHighLevel.
+
 ## 2. SendGrid — email
 
 1. Create an API key with Mail Send permission → `SENDGRID_API_KEY`.

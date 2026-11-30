@@ -17,6 +17,7 @@ import { last10, toE164 } from './phone.js';
 import { cfg, enabled } from './settings.js';
 import { messagingResponse, requireTwilioSignature } from './twilio.js';
 import { verificationToken as rcVerificationToken } from './ringcentral.js';
+import { parseGhlReply } from './ghl.js';
 import { callWebhooks, leadByPhone } from './callflow.js';
 
 export const webhooks = Router();
@@ -240,6 +241,18 @@ webhooks.post('/facebook', json, ah(async (req, res) => {
       if (!r.ok) console.error('facebook lead not added:', r.reason, ch.value.leadgen_id);
     } catch (e) { console.error('facebook lead fetch failed', e); }
   }
+}));
+
+/** GoHighLevel workflow ("Customer replied" → Webhook): a reply to a text sent from a GoHighLevel number. */
+webhooks.post('/ghl', json, form, ah(async (req, res) => {
+  const key = cfg.ghl().inboundKey;
+  if (!key || String(req.query.key ?? '') !== key) return res.sendStatus(403);
+  const r = parseGhlReply((req.body ?? {}) as Record<string, unknown>);
+  res.json({ ok: true });
+  if (!r.text || !r.phone || !r.isSms) return;
+  const agencyId = await defaultAgency(); if (!agencyId) return;
+  const lead = await leadByPhone(r.phone, agencyId);
+  if (lead) await receiveReply(lead.id, 'sms', r.text.slice(0, 5000));
 }));
 
 /** Google Ads lead form webhook (key set in the form's webhook settings). */

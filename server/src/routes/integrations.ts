@@ -12,6 +12,7 @@ import { openai } from '../integrations/providers.js';
 import { twilioClient } from '../integrations/twilio.js';
 import { testOutlook } from '../integrations/outlook.js';
 import { testRingCentralKeys } from '../integrations/ringcentral.js';
+import { testGhl } from '../integrations/ghl.js';
 import { cert, deleteApp, initializeApp } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
 import { signPath, verifyPath, readUnsubToken } from '../integrations/signed.js';
@@ -25,13 +26,13 @@ export const integrationsRouter = Router();
 integrationsRouter.get('/integrations/status', ah<AuthedRequest>(async (req, res) => {
   const st = integrationStatus();
   // Texting works when either Twilio texting or RingCentral is connected (RingCentral texts go from the agent's own number).
-  const sms = st.sms || st.ringcentral;
+  const sms = st.sms || st.ringcentral || enabled.ghl();
   if (req.user.role !== 'admin') return res.json({ voice: st.voice, sms, email: st.email, push: st.push, ringcentral: st.ringcentral });
   const api = cfg.publicApiUrl() || `${req.protocol}://${req.get('host')}`; // falls back to the address this page was loaded from
   res.json({ ...st, sms, webhooks: {
     ringcentralRedirect: `${api}/api/ringcentral/callback`, ringcentralTexts: `${api}/webhooks/ringcentral`,
     twilioVoiceApp: `${api}/webhooks/twilio/voice`, twilioInbound: `${api}/webhooks/twilio/inbound`, twilioSms: `${api}/webhooks/twilio/sms`,
-    sendgridInbound: `${api}/webhooks/sendgrid/inbound?key=<SENDGRID_INBOUND_KEY>`, facebook: `${api}/webhooks/facebook`, googleAds: `${api}/webhooks/google-ads`, leads: `${api}/webhooks/leads/<source key>`,
+    sendgridInbound: `${api}/webhooks/sendgrid/inbound?key=<SENDGRID_INBOUND_KEY>`, ghlReplies: `${api}/webhooks/ghl?key=<GHL_INBOUND_KEY>`, facebook: `${api}/webhooks/facebook`, googleAds: `${api}/webhooks/google-ads`, leads: `${api}/webhooks/leads/<source key>`,
   } });
 }));
 
@@ -100,6 +101,7 @@ const GROUP_ON: Record<string, () => boolean> = {
   general: () => !!cfg.publicApiUrl(), twilio: () => enabled.voice() || enabled.sms(), sendgrid: enabled.email, openai: enabled.ai,
   firebase: () => enabled.push() && !!cfg.firebaseWeb().apiKey, facebook: enabled.facebook, google: enabled.googleAds, microsoft: enabled.outlook,
   ringcentral: () => !!(cfg.ringcentral().clientId && cfg.ringcentral().clientSecret),
+  ghl: enabled.ghl,
 };
 const mask = (v: string) => (v.length <= 8 ? '••••' : `••••${v.slice(-4)}`);
 
@@ -189,6 +191,7 @@ integrationsRouter.post('/admin/integrations/test/:group', requireAdmin, ah<Auth
       return ok(await testOutlook(req.user.calendarEmail || req.user.email));
     }
     if (g === 'ringcentral') return ok(await testRingCentralKeys());
+    if (g === 'ghl') return ok(await testGhl());
     return fail('There is nothing to test for this one. It works once saved.');
   } catch (e) {
     return fail(e instanceof Error ? e.message : String(e));
