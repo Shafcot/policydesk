@@ -9,6 +9,7 @@ import { ago, fdt } from '../lib/format';
 import { useOpenLead } from '../lib/leadLink';
 import { Avatar, Empty, Loading, Modal, PageHead, StagePill } from '../components/ui';
 import { Composer } from '../components/Composer';
+import { DeleteEntry } from '../components/DeleteEntry';
 
 type Conv = { leadId: string; name: string; stage: Stage; phone: string; email: string | null; optOut: boolean; lastAt: string; unread: number; sms: number; email_count: number; last: { channel: 'sms' | 'email'; direction: 'in' | 'out'; subject: string | null; body: string } | null };
 type Filter = 'all' | 'sms' | 'email' | 'unread';
@@ -74,7 +75,7 @@ function Thread({ leadId, filter }: { leadId: string; filter: Filter }) {
         {msgs.map((m) => (
           <div key={m.id} className={`bubble ${m.direction} ${m.channel === 'email' ? 'email' : ''}`}>
             {m.channel === 'email' && <span className="subj">✉ {m.subject}</span>}{m.body}
-            <small>{m.channel.toUpperCase()} · {fdt(m.createdAt)}{m.automated ? ' · automation' : ''}{m.status === 'queued' ? ' · queued' : ''}</small>
+            <small>{m.channel.toUpperCase()} · {fdt(m.createdAt)}{m.automated ? ' · automation' : ''}{m.status === 'queued' ? ' · queued' : ''} · <DeleteEntry path={`/messages/${m.id}`} what="message" leadId={leadId} /></small>
           </div>
         ))}
       </div></div>

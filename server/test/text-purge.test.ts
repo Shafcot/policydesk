@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { db } from '../src/db/client.js';
-import { messages } from '../src/db/schema.js';
+import { calls, messages } from '../src/db/schema.js';
 import { ADMIN, MAYA, as, freshPhone } from './helpers.js';
 
 describe('find and remove a word everywhere', () => {
@@ -19,5 +19,31 @@ describe('find and remove a word everywhere', () => {
 
   it('is Super Admin only', async () => {
     expect((await (await as(MAYA)).get('/api/admin/text-search?q=zorblax')).status).toBe(403);
+  });
+});
+
+describe('deleting one message or call', () => {
+  it('lets the Super Admin delete a message and a call; agents only on their own leads', async () => {
+    const admin = await as(ADMIN);
+    const lead = (await admin.post('/api/leads', { firstName: 'Del', lastName: 'Entry', phone: freshPhone(), line: 'Auto', source: 'Referral' })).body;
+    const m = (await admin.post(`/api/leads/${lead.id}/messages`, { channel: 'sms', body: 'to delete' })).body;
+    expect((await (await as(MAYA)).delete(`/api/messages/${m.id}`)).status).toBe(403);
+    expect((await admin.delete(`/api/messages/${m.id}`)).status).toBe(200);
+    expect(await db.query.messages.findFirst({ where: eq(messages.id, m.id) })).toBeUndefined();
+    await admin.post(`/api/leads/${lead.id}/calls`, { result: 'no_answer', durationSec: 5 });
+    const callId = (await admin.get(`/api/leads/${lead.id}`)).body.calls[0].id;
+    expect((await admin.delete(`/api/calls/${callId}`)).status).toBe(200);
+    expect(await db.query.calls.findFirst({ where: eq(calls.id, callId) })).toBeUndefined();
+  });
+
+  it('removes messages whose link has nothing after the site address (regex)', async () => {
+    const admin = await as(ADMIN);
+    const lead = (await admin.post('/api/leads', { firstName: 'Bare', lastName: 'Link', phone: freshPhone(), line: 'Auto', source: 'Referral' })).body;
+    const bad = (await admin.post(`/api/leads/${lead.id}/messages`, { channel: 'sms', body: 'Grab a time here: https://example-bare.test' })).body;
+    const good = (await admin.post(`/api/leads/${lead.id}/messages`, { channel: 'sms', body: 'Grab a time here: https://example-bare.test/book/duane' })).body;
+    const r = await admin.post('/api/admin/text-purge', { q: 'https://example-bare\\.test([^/]|$)', regex: true });
+    expect(r.body.deleted.messages).toBe(1);
+    expect(await db.query.messages.findFirst({ where: eq(messages.id, bad.id) })).toBeUndefined();
+    expect(await db.query.messages.findFirst({ where: eq(messages.id, good.id) })).toBeDefined();
   });
 });

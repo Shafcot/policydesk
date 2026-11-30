@@ -13,6 +13,7 @@ import { WonModal } from './WonModal';
 import { useCalls } from '../lib/calls';
 import { DeleteLeadsModal } from './DeleteLeads';
 import { Composer } from './Composer';
+import { DeleteEntry } from './DeleteEntry';
 import { BookModal } from '../pages/Calendar';
 
 
@@ -173,7 +174,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
               <div className="stack" style={{ gap: 10 }}>
                 {l.calls.map((c) => (
                   <div className="call-item" key={c.id}>
-                    <div className="row between"><div className="row"><ResultPill result={c.result} /><small className="muted">{fdt(c.startedAt)} · {dur(c.durationSec)} · {c.userName ?? 'Unknown'}</small></div></div>
+                    <div className="row between"><div className="row"><ResultPill result={c.result} /><small className="muted">{fdt(c.startedAt)} · {dur(c.durationSec)} · {c.userName ?? 'Unknown'}</small></div><small className="muted"><DeleteEntry path={`/calls/${c.id}`} what="call" leadId={l.id} /></small></div>
                     {c.recordingUrl ? <Recording callId={c.id} /> : <small className="faint">No recording (browser calling records automatically once Twilio is connected).</small>}
                     {c.transcriptStatus === 'pending' && <small className="muted">Transcribing…</small>}
                     {c.transcript && c.transcript.length > 0 && <details className="transcript"><summary>Transcript</summary><div className="transcript-lines">{c.transcript.map((t, i) => <p key={i} style={{ whiteSpace: 'pre-wrap' }}>{t.text}</p>)}</div></details>}
@@ -189,7 +190,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
                 <div className="thread">
                   {(tab === 'sms' ? sms : emails).map((m) => (
                     <div key={m.id} className={`bubble ${m.direction} ${tab === 'email' ? 'email' : ''}`}>
-                      {m.subject && <span className="subj">{m.subject}</span>}{m.body}<small>{fdt(m.createdAt)}{m.automated ? ' · automation' : ''}{m.status === 'queued' ? ' · queued' : ''}</small>
+                      {m.subject && <span className="subj">{m.subject}</span>}{m.body}<small>{fdt(m.createdAt)}{m.automated ? ' · automation' : ''}{m.status === 'queued' ? ' · queued' : ''} · <DeleteEntry path={`/messages/${m.id}`} what="message" leadId={l.id} /></small>
                     </div>
                   ))}
                   {!(tab === 'sms' ? sms : emails).length && <p className="muted">No messages yet.</p>}
