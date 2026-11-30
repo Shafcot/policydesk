@@ -92,3 +92,15 @@ describe('GoHighLevel', () => {
     expect(parseGhlReply({ phone: '6515550100', message: { body: 'x', type: 'Email' } }).isSms).toBe(false);
   });
 });
+
+describe('caller ID verification', () => {
+  it('needs Twilio and reports verification on the numbers list', async () => {
+    const a = await as(ADMIN);
+    const row = await db.query.phoneNumbers.findFirst({ where: eq(phoneNumbers.number, n1) });
+    const r = await a.post(`/api/admin/numbers/${row!.id}/verify-caller-id`);
+    expect(r.status).toBe(400);
+    expect(r.body.error).toContain('Connect Twilio');
+    const list = (await a.get('/api/admin/numbers')).body.numbers;
+    expect(list.find((x: { number: string }) => x.number === n1).callerIdVerified).toBe(false);
+  });
+});
