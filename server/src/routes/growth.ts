@@ -29,7 +29,7 @@ const AutomationIn = z.object({
   active: z.boolean(),
   trigger: z.enum(TRIGGERS),
   triggerConfig: z.object({ stages: z.array(z.enum(STAGES)).optional(), results: z.array(z.enum(CALL_RESULTS)).optional(), daysBefore: z.array(z.number().int().min(0).max(365)).optional(), days: z.number().int().min(1).max(365).optional(), sources: z.array(z.string().min(1).max(80)).max(50).optional() }),
-  steps: z.array(StepSchema).max(40),
+  steps: z.array(StepSchema).max(200),
   stopOnReply: z.boolean(), stopOnBooking: z.boolean(), stopOnWonLost: z.boolean(), businessHoursOnly: z.boolean(),
 });
 
@@ -48,6 +48,14 @@ growthRouter.post('/automations', requireAdmin, ah<AuthedRequest>(async (req, re
   const b = AutomationIn.parse(req.body);
   const [a] = await insertReturning(db, automations, { ...b, agencyId: req.user.agencyId });
   res.status(201).json(a);
+}));
+
+/** Switches an automation on or off without re-sending its flow. Runs in progress wait while it's off. */
+growthRouter.patch('/automations/:id', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+  const { active } = z.object({ active: z.boolean() }).parse(req.body);
+  const [a] = await updateReturning(db, automations, { active, updatedAt: new Date() }, and(eq(automations.id, String(req.params.id)), eq(automations.agencyId, req.user.agencyId)));
+  if (!a) throw notFound('Automation not found');
+  res.json(a);
 }));
 
 growthRouter.put('/automations/:id', requireAdmin, ah<AuthedRequest>(async (req, res) => {
