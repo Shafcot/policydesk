@@ -1,6 +1,6 @@
 // Outgoing SMS / email. Every message is stored first; a provider adapter delivers it.
 // Until Twilio / SendGrid are connected (Milestone 3) messages stay "queued".
-import { eq } from 'drizzle-orm';
+import { and, asc, eq, isNotNull } from 'drizzle-orm';
 import { env } from '../config.js';
 import { db } from '../db/client.js';
 import { agencies, customers, leads, messages, users } from '../db/schema.js';
@@ -16,6 +16,14 @@ export type Recipient =
 export type TemplateVars = { first: string; agent: string; agency: string; line: string; booking: string; google: string; facebook: string; yelp: string };
 
 export const bookingUrl = (slug: string | null | undefined) => (slug ? `${env.CLIENT_ORIGIN}/book/${slug}` : env.CLIENT_ORIGIN);
+
+/** Whose booking page a lead with no agent gets: the agency's first Super Admin (the owner), never the bare site. */
+export async function agencyBooker(x: Exec, agencyId: string) {
+  return x.query.users.findFirst({
+    where: and(eq(users.agencyId, agencyId), eq(users.role, 'admin'), eq(users.active, true), isNotNull(users.bookingSlug)),
+    orderBy: [asc(users.createdAt)],
+  });
+}
 
 export function fill(text: string, v: TemplateVars) {
   return text
@@ -43,10 +51,11 @@ export async function varsFor(x: Exec, contact: NonNullable<Awaited<ReturnType<t
     x.query.agencies.findFirst({ where: eq(agencies.id, contact.agencyId) }),
     contact.agentId ? x.query.users.findFirst({ where: eq(users.id, contact.agentId) }) : null,
   ]);
+  const booker = agent?.bookingSlug && agent.active ? agent : await agencyBooker(x, contact.agencyId);
   const st: AgencySettings = { ...DEFAULT_SETTINGS, ...(agency?.settings ?? {}) };
   return {
     first: contact.first, agent: agent?.name ?? agency?.name ?? '', agency: agency?.name ?? '', line: contact.line,
-    booking: bookingUrl(agent?.bookingSlug), google: st.reviewLinks.google, facebook: st.reviewLinks.facebook, yelp: st.reviewLinks.yelp,
+    booking: bookingUrl(booker?.bookingSlug), google: st.reviewLinks.google, facebook: st.reviewLinks.facebook, yelp: st.reviewLinks.yelp,
   };
 }
 
