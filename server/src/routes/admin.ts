@@ -13,7 +13,7 @@ import { requireAdmin, type AuthedRequest } from '../middleware/auth.js';
 import { getSettings, notify } from '../services/rules.js';
 import { issueReset, publicUser } from './auth.js';
 import { makeSlug } from '../lib/slug.js';
-import { insertReturning, updateReturning } from '../db/helpers.js';
+import { insertReturning, rowsOf, updateReturning } from '../db/helpers.js';
 import { disconnect as rcDisconnect } from '../integrations/ringcentral.js';
 import { sendTeamEmail } from '../services/mailer.js';
 
@@ -190,6 +190,39 @@ adminRouter.get('/team-emails', ah<AuthedRequest>(async (req, res) => {
   const rows = await db.select({ to: teamEmails.to, subject: teamEmails.subject, status: teamEmails.status, error: teamEmails.error, createdAt: teamEmails.createdAt })
     .from(teamEmails).where(eq(teamEmails.agencyId, req.user.agencyId)).orderBy(desc(teamEmails.createdAt)).limit(40);
   res.json({ emails: rows });
+}));
+
+/* ---------- find and remove a word everywhere ---------- */
+
+type Hit = { table: string; column: string; rows: number; sample: string[] };
+/** Every text column in the database that contains `q` (case-insensitive). */
+async function findText(q: string): Promise<Hit[]> {
+  const cols = await rowsOf<{ t: string; c: string }>(db, sql`select table_name as t, column_name as c from information_schema.columns
+    where table_schema = database() and data_type in ('varchar','text','mediumtext','longtext','json','char','tinytext')`);
+  const like = `%${q.toLowerCase()}%`;
+  const hits: Hit[] = [];
+  for (const { t, c } of cols) {
+    const rows = await rowsOf<{ v: string }>(db, sql`select cast(${sql.identifier(c)} as char) as v from ${sql.identifier(t)} where lower(cast(${sql.identifier(c)} as char)) like ${like} limit 200`);
+    if (rows.length) hits.push({ table: t, column: c, rows: rows.length, sample: rows.slice(0, 3).map((r) => String(r.v).slice(0, 160)) });
+  }
+  return hits;
+}
+adminRouter.get('/text-search', ah<AuthedRequest>(async (req, res) => {
+  const q = String(req.query.q ?? '').trim();
+  if (q.length < 4) throw badRequest('Search for at least 4 letters');
+  res.json({ hits: await findText(q) });
+}));
+/** Deletes messages, notes, notifications and team emails that contain `q`. Anything else is only reported. */
+adminRouter.post('/text-purge', ah<AuthedRequest>(async (req, res) => {
+  const { q } = z.object({ q: z.string().trim().min(4) }).parse(req.body);
+  const like = `%${q.toLowerCase()}%`;
+  const deleted: Record<string, number> = {};
+  const del = async (name: string, query: SQL) => { const r = await db.execute(query); deleted[name] = (r as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0; };
+  await del('messages', sql`delete from messages where lower(body) like ${like} or lower(coalesce(subject,'')) like ${like}`);
+  await del('notes', sql`delete from notes where lower(body) like ${like}`);
+  await del('team_emails', sql`delete from team_emails where lower(body) like ${like} or lower(subject) like ${like}`);
+  await del('notifications', sql`delete from notifications where lower(cast(text as char)) like ${like}`).catch(() => { deleted.notifications = -1; });
+  res.json({ deleted, remaining: await findText(q) });
 }));
 
 adminRouter.get('/messages/summary', ah<AuthedRequest>(async (req, res) => {

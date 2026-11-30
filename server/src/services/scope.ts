@@ -9,10 +9,22 @@ export function leadScope(u: User): SQL {
   return u.role === 'admin' ? agency : and(agency, eq(leads.agentId, u.id))!;
 }
 
-/** Loads a lead the user may see, or throws 404 (agents never learn other agents' leads exist). */
-export async function getVisibleLead(u: User, id: string): Promise<Lead> {
-  const lead = await db.query.leads.findFirst({ where: and(eq(leads.id, id), leadScope(u)) });
+/** Row filter for browsing leads: everyone in the agency can see every lead (working a lead still needs ownership). */
+export function viewScope(u: User): SQL {
+  return eq(leads.agencyId, u.agencyId);
+}
+
+/** Loads any lead in the user's agency for viewing, or throws 404. Use getVisibleLead for anything that changes it. */
+export async function getViewableLead(u: User, id: string): Promise<Lead> {
+  const lead = await db.query.leads.findFirst({ where: and(eq(leads.id, id), viewScope(u)) });
   if (!lead) throw notFound('Lead not found');
+  return lead;
+}
+
+/** Loads a lead the user may work on (agents: their own). 404 if it isn't in the agency, 403 if it's another agent's. */
+export async function getVisibleLead(u: User, id: string): Promise<Lead> {
+  const lead = await getViewableLead(u, id);
+  if (u.role !== 'admin' && lead.agentId !== u.id) throw forbidden('This lead is assigned to another agent');
   return lead;
 }
 
