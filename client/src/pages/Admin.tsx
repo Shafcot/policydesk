@@ -166,7 +166,7 @@ export function SettingsPage() {
   const [agency, setAgency] = useState<Partial<SettingsResp['agency']>>({});
   const save = useMutation({
     mutationFn: () => api('/admin/settings', { method: 'PATCH', json: { ...(Object.keys(draft).length ? { settings: draft } : {}), ...(Object.keys(agency).length ? { agency } : {}) } }),
-    onSuccess: () => { setDraft({}); setAgency({}); ['admin-settings', 'settings-public', 'targets'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast('Settings saved'); },
+    onSuccess: () => { setDraft({}); setAgency({}); ['admin-settings', 'settings-public', 'targets', 'lookups'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast('Settings saved'); },
     onError: (e) => toast(err(e), 'alert'),
   });
   if (!data) return <Loading />;
