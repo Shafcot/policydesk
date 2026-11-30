@@ -113,7 +113,10 @@ numbersRouter.post('/admin/numbers/:id/verify-caller-id', requireAdmin, ah<Authe
   if (!n) throw notFound('Number not found');
   if ((await verifiedCallerIds(true)).has(n.number)) return res.json({ verified: true });
   try {
-    const v = await twilioClient().validationRequests.create({ phoneNumber: n.number, friendlyName: (n.label || n.number).slice(0, 60) });
+    // Numbers that forward through another phone system (e.g. GoHighLevel) answer the call before a person
+    // picks up, so Twilio can wait up to 60 s before reading the prompt.
+    const delay = Math.max(0, Math.min(60, Math.round(Number((req.body as { callDelay?: unknown } | undefined)?.callDelay) || 0)));
+    const v = await twilioClient().validationRequests.create({ phoneNumber: n.number, friendlyName: (n.label || n.number).slice(0, 60), ...(delay ? { callDelay: delay } : {}) });
     res.json({ verified: false, code: v.validationCode });
   } catch (e) { throw badRequest(`Twilio couldn’t start the verification call: ${e instanceof Error ? e.message : String(e)}`); }
 }));
