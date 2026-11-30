@@ -4,7 +4,7 @@ import { Router } from 'express';
 import { aliasedTable, and, desc, eq, gte, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { agencies, customers, leads, leadSources, messages, templates, users } from '../db/schema.js';
+import { agencies, customers, leads, leadSources, messages, teamEmails, templates, users } from '../db/schema.js';
 import { BAD_REASONS, DEFAULT_SETTINGS, LINES } from '../domain.js';
 import { toE164 } from '../integrations/phone.js';
 import { env } from '../config.js';
@@ -175,6 +175,13 @@ adminRouter.delete('/templates/:id', ah<AuthedRequest>(async (req, res) => {
 /* ---------- bad leads report (bad number / unreachable / Do Not Solicit / Do Not Call) ---------- */
 
 /** What went out through each provider: counts, plus every text sent through GoHighLevel (who and what). */
+/** The latest emails sent to team members (invites, password resets) and whether the email provider accepted them. */
+adminRouter.get('/team-emails', ah<AuthedRequest>(async (req, res) => {
+  const rows = await db.select({ to: teamEmails.to, subject: teamEmails.subject, status: teamEmails.status, error: teamEmails.error, createdAt: teamEmails.createdAt })
+    .from(teamEmails).where(eq(teamEmails.agencyId, req.user.agencyId)).orderBy(desc(teamEmails.createdAt)).limit(40);
+  res.json({ emails: rows });
+}));
+
 adminRouter.get('/messages/summary', ah<AuthedRequest>(async (req, res) => {
   const ag = req.user.agencyId;
   const scope = sql`(${leads.agencyId} = ${ag} or ${customers.agencyId} = ${ag})`;
