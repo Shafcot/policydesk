@@ -80,6 +80,16 @@ adminRouter.delete('/users/:id', ah<AuthedRequest>(async (req, res) => {
 }));
 
 /** Admin-triggered password reset: emails the user a link and returns it so the admin can share it directly. */
+/** Emails the invite again (same link) to a user who hasn't set a password yet. */
+adminRouter.post('/users/:id/resend-invite', ah<AuthedRequest>(async (req, res) => {
+  const u = await db.query.users.findFirst({ where: and(eq(users.id, String(req.params.id)), eq(users.agencyId, req.user.agencyId)) });
+  if (!u || !u.active) throw notFound('User not found');
+  if (!u.inviteToken || u.passwordHash) throw badRequest('This user has already accepted their invite');
+  const inviteLink = `${env.CLIENT_ORIGIN}/accept-invite?token=${u.inviteToken}`;
+  await sendTeamEmail(db, { agencyId: req.user.agencyId, to: u.email, subject: `${req.user.name} invited you to Bliss ERP`, body: `Hi ${u.name.split(' ')[0]},\n\n${req.user.name} invited you to join Bliss ERP. Set your password here:\n${inviteLink}` });
+  res.json({ ok: true, inviteLink });
+}));
+
 adminRouter.post('/users/:id/reset', ah<AuthedRequest>(async (req, res) => {
   const u = await db.query.users.findFirst({ where: and(eq(users.id, String(req.params.id)), eq(users.agencyId, req.user.agencyId)) });
   if (!u || !u.active) throw notFound('User not found');

@@ -32,6 +32,11 @@ export function Users() {
     onSuccess: (r) => setInvite(r.resetLink),
     onError: (e) => toast(err(e), 'alert'),
   });
+  const resend = useMutation({
+    mutationFn: (id: string) => api<{ ok: true }>(`/admin/users/${id}/resend-invite`, { method: 'POST' }),
+    onSuccess: () => toast('Invite emailed again.'),
+    onError: (e) => toast(err(e), 'alert'),
+  });
   const remove = useMutation({
     mutationFn: (id: string) => api<{ leadsMovedToIntake: number }>(`/admin/users/${id}`, { method: 'DELETE' }),
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['users'] }); setConfirm(null); toast(`User removed${r.leadsMovedToIntake ? `. ${r.leadsMovedToIntake} leads moved to intake` : ''}.`); },
@@ -55,6 +60,7 @@ export function Users() {
             <td><div className="row" style={{ flexWrap: 'nowrap' }}>
               <button className="btn sm" onClick={() => setEdit(u)}><Icon name="edit" className="sm" />Edit</button>
               {!u.invited && <button className="btn sm" onClick={() => reset.mutate(u.id)} title="Email a password reset link">Reset password</button>}
+              {u.invited && <button className="btn sm" disabled={resend.isPending} onClick={() => resend.mutate(u.id)} title="Email the invite link again">Resend invite</button>}
               {u.id !== me.id && (confirm === u.id
                 ? <button className="btn sm danger" onClick={() => remove.mutate(u.id)}>Confirm remove</button>
                 : <button className="btn sm danger" onClick={() => setConfirm(u.id)}>Remove</button>)}
