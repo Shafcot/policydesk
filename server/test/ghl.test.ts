@@ -121,3 +121,14 @@ describe('outbox backlog', () => {
     expect(sum.ghl.some((x: { body: string }) => x.body === 'Hi from Bliss')).toBe(true);
   });
 });
+
+describe('cancel outbox', () => {
+  it('cancels everything still waiting', async () => {
+    const admin = await db.query.users.findFirst({ where: eq(users.email, ADMIN) });
+    const [lead] = await db.insert(leads).values({ agencyId: admin!.agencyId, firstName: 'Cancel', lastName: 'Me', phone: freshPhone(), line: 'Auto', type: 'personal', source: 'Referral' }).$returningId();
+    await db.insert(messages).values({ leadId: lead.id, channel: 'sms', direction: 'out', body: 'x', automated: true, status: 'queued' });
+    const r = await (await as(ADMIN)).post('/api/admin/messages/cancel-queued');
+    expect(r.body.cancelled).toBeGreaterThan(0);
+    expect((await db.query.messages.findFirst({ where: eq(messages.leadId, lead.id) }))?.status).toBe('failed');
+  });
+});

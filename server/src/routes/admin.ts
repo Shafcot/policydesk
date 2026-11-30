@@ -191,6 +191,15 @@ adminRouter.get('/messages/summary', ah<AuthedRequest>(async (req, res) => {
   });
 }));
 
+/** Cancels every text and email still waiting in the outbox (nothing is sent). */
+adminRouter.post('/messages/cancel-queued', ah<AuthedRequest>(async (req, res) => {
+  const ag = req.user.agencyId;
+  const r = await db.update(messages).set({ status: 'failed', error: 'Cancelled by the Super Admin before sending.' })
+    .where(and(eq(messages.direction, 'out'), sql`${messages.status} in ('queued','sending')`,
+      sql`(${messages.leadId} in (select id from leads where agency_id = ${ag}) or ${messages.customerId} in (select id from customers where agency_id = ${ag}))`));
+  res.json({ cancelled: (r as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0 });
+}));
+
 adminRouter.get('/bad-leads', ah<AuthedRequest>(async (req, res) => {
   const f = z.object({
     days: z.coerce.number().int().min(1).max(3650).optional(), // flagged within the last N days; none = all time
