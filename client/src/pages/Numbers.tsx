@@ -20,6 +20,7 @@ export function Numbers() {
   const team = useTeam();
   const [modal, setModal] = useState<'add' | 'buy' | null>(null);
   const [removing, setRemoving] = useState<PhoneNumber | null>(null);
+  const [verifying, setVerifying] = useState<PhoneNumber | null>(null);
   const refresh = () => { qc.invalidateQueries({ queryKey: ['numbers'] }); qc.invalidateQueries({ queryKey: ['users'] }); };
   const patch = useMutation({ mutationFn: (b: { id: string; userId?: string | null; label?: string | null }) => api(`/admin/numbers/${b.id}`, { method: 'PATCH', json: { userId: b.userId, label: b.label } }), onSuccess: (_r, b) => { refresh(); toast(b.userId === undefined ? 'Label saved' : b.userId ? 'Number assigned' : 'Number unassigned'); }, onError: (e) => toast(err(e), 'alert') });
   const rc = useRingCentralStatus();
@@ -51,7 +52,10 @@ export function Numbers() {
                   <option value="">Not assigned</option>
                   {active.map((u) => <option key={u.id} value={u.id}>{u.name}{u.twilioNumber && u.twilioNumber !== n.number ? ` (replaces ${prettyNumber(u.twilioNumber)})` : ''}</option>)}
                 </select></td>
-                <td>{n.provider === 'ringcentral' ? <Pill color="--accent">RingCentral</Pill> : n.provider === 'ghl' ? <Pill color="--accent">GoHighLevel</Pill> : n.twilioSid ? <Pill color="--ok">Twilio</Pill> : <Pill color="--s9">Not in Twilio</Pill>}</td>
+                <td>{n.provider === 'ringcentral' ? <Pill color="--accent">RingCentral</Pill> : n.provider === 'ghl' ? <Pill color="--accent">GoHighLevel</Pill> : n.twilioSid ? <Pill color="--ok">Twilio</Pill> : <Pill color="--s9">Not in Twilio</Pill>}
+                  {n.provider !== 'twilio' && twilio && (n.callerIdVerified
+                    ? <span className="help" style={{ display: 'block', marginTop: 4 }}><Icon name="check" className="sm" /> Caller ID for calls</span>
+                    : <button className="btn sm" style={{ marginTop: 4 }} onClick={() => setVerifying(n)}>Verify for calling</button>)}</td>
                 <td className="r"><button className="btn sm danger" onClick={() => setRemoving(n)}><Icon name="trash" className="sm" />Remove</button></td>
               </tr>
             ))}
@@ -62,6 +66,7 @@ export function Numbers() {
       <SpamProtection />
       {modal && <NumberModal mode={modal} onClose={() => setModal(null)} />}
       {removing && <RemoveModal n={removing} onClose={() => setRemoving(null)} />}
+      {verifying && <VerifyCallerIdModal n={verifying} onClose={() => setVerifying(null)} />}
     </>
   );
 }
@@ -89,6 +94,35 @@ function NumberModal({ mode, onClose }: { mode: 'add' | 'buy'; onClose: () => vo
         <div className="field"><label htmlFor="pn-label">Label (optional)</label><input id="pn-label" className="input" placeholder="e.g. Sales line" value={label} onChange={(e) => setLabel(e.target.value)} /></div>
         <div className="field"><label htmlFor="pn-user">Assign to</label><select id="pn-user" className="input" value={userId} onChange={(e) => setUserId(e.target.value)}><option value="">Nobody yet</option>{(team.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></div>
       </div>
+    </Modal>
+  );
+}
+
+/** Twilio rings the number and whoever answers types the code; then Bliss calls can show it as caller ID. */
+function VerifyCallerIdModal({ n, onClose }: { n: PhoneNumber; onClose: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [code, setCode] = useState<string | null>(null);
+  const start = useMutation({
+    mutationFn: () => api<{ verified: boolean; code?: string }>(`/admin/numbers/${n.id}/verify-caller-id`, { method: 'POST' }),
+    onSuccess: (r) => { if (r.verified) { toast('Already verified'); qc.invalidateQueries({ queryKey: ['numbers'] }); onClose(); } else setCode(r.code ?? null); },
+    onError: (e) => toast(err(e), 'alert'),
+  });
+  const check = useMutation({
+    mutationFn: () => api<{ verified: boolean }>(`/admin/numbers/${n.id}/verify-caller-id`),
+    onSuccess: (r) => { if (r.verified) { toast(`${prettyNumber(n.number)} can now be the caller ID`); qc.invalidateQueries({ queryKey: ['numbers'] }); onClose(); } else toast('Not verified yet. Make sure the code was entered on the call.', 'alert'); },
+    onError: (e) => toast(err(e), 'alert'),
+  });
+  return (
+    <Modal title={`Verify ${prettyNumber(n.number)} for calling`} onClose={onClose}
+      footer={code
+        ? <><button className="btn" onClick={() => start.mutate()} disabled={start.isPending}>Call again</button><button className="btn primary" disabled={check.isPending} onClick={() => check.mutate()}>{check.isPending ? 'Checking…' : 'I entered the code'}</button></>
+        : <><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={start.isPending} onClick={() => start.mutate()}>{start.isPending ? 'Calling…' : 'Call it now'}</button></>}>
+      {!code
+        ? <p>Twilio will phone {prettyNumber(n.number)}{n.provider === 'ghl' ? ' (it rings in GoHighLevel)' : ''}. Have someone ready to answer and type the 6-digit code Bliss shows next. After that, Bliss calls from {n.userName ?? 'this number'} show this number as caller ID.</p>
+        : <><p>Twilio is calling {prettyNumber(n.number)} now. Answer it and type this code on the keypad:</p>
+          <p style={{ fontSize: 34, fontWeight: 700, letterSpacing: 6, textAlign: 'center', margin: '12px 0' }} className="mono">{code}</p>
+          <p className="help">Then click “I entered the code”. Missed the call? Click “Call again”.</p></>}
     </Modal>
   );
 }

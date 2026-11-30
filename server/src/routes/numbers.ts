@@ -11,6 +11,7 @@ import { cfg, enabled } from '../integrations/settings.js';
 import { GhlError, importGhlNumbers } from '../integrations/ghl.js';
 import { toE164 } from '../integrations/phone.js';
 import { twilioClient } from '../integrations/twilio.js';
+import { verifiedCallerIds } from '../integrations/callflow.js';
 import { insertReturning, updateReturning, rowsOf } from '../db/helpers.js';
 import { leadByPhone } from '../integrations/callflow.js';
 
@@ -47,7 +48,10 @@ async function connectToCrm(sid: string) {
 
 const list = async (agencyId: string) => {
   const rows = await db.select({ n: phoneNumbers, userName: users.name }).from(phoneNumbers).leftJoin(users, eq(phoneNumbers.userId, users.id)).where(eq(phoneNumbers.agencyId, agencyId)).orderBy(phoneNumbers.createdAt);
-  return rows.map(({ n, userName }) => ({ ...n, userName }));
+  // Numbers that live outside Twilio (GoHighLevel, RingCentral) can still be the caller ID once Twilio has verified them.
+  const outside = rows.some(({ n }) => n.provider !== 'twilio');
+  const verified = outside && twilioRest() ? await verifiedCallerIds().catch(() => new Set<string>()) : new Set<string>();
+  return rows.map(({ n, userName }) => ({ ...n, userName, callerIdVerified: n.provider === 'twilio' ? !!n.twilioSid : verified.has(n.number) }));
 };
 
 numbersRouter.get('/admin/numbers', requireAdmin, ah<AuthedRequest>(async (req, res) => {
@@ -97,6 +101,28 @@ numbersRouter.post('/admin/numbers/sync-ghl', requireAdmin, ah<AuthedRequest>(as
   if (!enabled.ghl()) throw badRequest('Connect GoHighLevel in Settings → Integrations first.');
   try { res.json(await importGhlNumbers(req.user.agencyId)); }
   catch (e) { throw badRequest(e instanceof GhlError ? e.message : String(e)); }
+}));
+
+/**
+ * Lets a number that isn't in Twilio (GoHighLevel, RingCentral) be shown as caller ID on Bliss calls:
+ * Twilio calls the number now and whoever answers types the code shown in Bliss.
+ */
+numbersRouter.post('/admin/numbers/:id/verify-caller-id', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+  if (!twilioRest()) throw badRequest('Connect Twilio in Settings → Integrations first.');
+  const n = await db.query.phoneNumbers.findFirst({ where: and(eq(phoneNumbers.id, String(req.params.id)), eq(phoneNumbers.agencyId, req.user.agencyId)) });
+  if (!n) throw notFound('Number not found');
+  if ((await verifiedCallerIds(true)).has(n.number)) return res.json({ verified: true });
+  try {
+    const v = await twilioClient().validationRequests.create({ phoneNumber: n.number, friendlyName: (n.label || n.number).slice(0, 60) });
+    res.json({ verified: false, code: v.validationCode });
+  } catch (e) { throw badRequest(`Twilio couldn’t start the verification call: ${e instanceof Error ? e.message : String(e)}`); }
+}));
+
+/** Re-checks whether Twilio has finished verifying a caller ID. */
+numbersRouter.get('/admin/numbers/:id/verify-caller-id', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+  const n = await db.query.phoneNumbers.findFirst({ where: and(eq(phoneNumbers.id, String(req.params.id)), eq(phoneNumbers.agencyId, req.user.agencyId)) });
+  if (!n) throw notFound('Number not found');
+  res.json({ verified: twilioRest() ? (await verifiedCallerIds(true)).has(n.number) : false });
 }));
 
 /** Numbers available to buy (US/CA local), optionally by area code. */

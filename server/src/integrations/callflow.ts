@@ -52,8 +52,8 @@ const live = (id: string) => db.query.liveCalls.findFirst({ where: eq(liveCalls.
 const patchLive = async (id: string, v: Partial<Live>): Promise<Live> => { await db.update(liveCalls).set(v).where(eq(liveCalls.id, id)); return (await db.query.liveCalls.findFirst({ where: eq(liveCalls.id, id) }))!; };
 let verifiedCache: { at: number; set: Set<string> } | null = null;
 /** Numbers Twilio lets us show as caller ID without owning them (Twilio Console → Verified Caller IDs). */
-async function verifiedCallerIds() {
-  if (verifiedCache && Date.now() - verifiedCache.at < 10 * 60_000) return verifiedCache.set;
+export async function verifiedCallerIds(fresh = false) {
+  if (!fresh && verifiedCache && Date.now() - verifiedCache.at < 10 * 60_000) return verifiedCache.set;
   const list = await twilioClient().outgoingCallerIds.list({ limit: 200 }).catch(() => []);
   verifiedCache = { at: Date.now(), set: new Set(list.map((x) => x.phoneNumber)) };
   return verifiedCache.set;
