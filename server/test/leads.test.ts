@@ -34,6 +34,17 @@ describe('lead intake', () => {
     expect(saved[0].line).toBe('Home');
   });
 
+  it('takes vendor leads sent as plain-text JSON or in the URL query string', async () => {
+    const src = await db.query.leadSources.findFirst();
+    const p1 = freshPhone();
+    const a = await request(app).post(`/webhooks/leads/${src!.webhookKey}`).set('Content-Type', 'text/plain').send(JSON.stringify({ FirstName: 'Plain', LastName: 'Text', PhoneNumber: p1 }));
+    expect(a.status).toBe(201);
+    const p2 = freshPhone();
+    const b = await request(app).post(`/webhooks/leads/${src!.webhookKey}?first_name=Query&last_name=String&phone=${encodeURIComponent(p2)}`);
+    expect(b.status).toBe(201);
+    expect(await db.select().from(leads).where(eq(leads.phone, p2))).toHaveLength(1);
+  });
+
   it('reads nested vendor payloads (MediaAlpha / EverQuote style)', async () => {
     const src = await db.query.leadSources.findFirst({ where: eq(leadSources.name, 'Website') }) ?? await db.query.leadSources.findFirst();
     const phone = freshPhone();

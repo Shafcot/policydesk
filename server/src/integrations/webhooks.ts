@@ -24,6 +24,12 @@ export const webhooks = Router();
 type RawReq = Request & { rawBody?: Buffer };
 const form = express.urlencoded({ extended: false });
 const json = express.json({ limit: '1mb', verify: (req, _res, buf) => { (req as RawReq).rawBody = buf; } });
+/** Vendors sometimes post JSON as text/plain or with no content type. */
+const text = express.text({ type: ['text/*', ''], limit: '1mb' });
+const anyBody = (b: unknown): Record<string, unknown> => {
+  if (typeof b === 'string') { try { const j = JSON.parse(b); return j && typeof j === 'object' ? j : {}; } catch { return Object.fromEntries(new URLSearchParams(b)); } }
+  return b && typeof b === 'object' ? b as Record<string, unknown> : {};
+};
 
 export { leadByPhone };
 const defaultAgency = async () => cfg.defaultAgencyId() || (await db.select({ id: agencies.id }).from(agencies).orderBy(agencies.createdAt).limit(1))[0]?.id;
@@ -183,10 +189,11 @@ export function fromFields(f: Record<string, unknown>): LeadIn {
 }
 
 /** Generic lead webhook for vendors (EverQuote, MediaAlpha, …) and website forms: POST JSON or form data to /webhooks/leads/<key>. */
-webhooks.post('/leads/:key', json, form, ah(async (req, res) => {
+webhooks.post('/leads/:key', json, form, text, ah(async (req, res) => {
   const src = await db.query.leadSources.findFirst({ where: eq(leadSources.webhookKey, String(req.params.key)) });
   if (!src) return res.status(404).json({ error: 'Unknown source key' });
-  const r = await intake(src.agencyId, src.name, fromFields(req.body ?? {}));
+  // Fields may come in the body (JSON or form) or in the URL's query string; the body wins.
+  const r = await intake(src.agencyId, src.name, fromFields({ ...(req.query as Record<string, unknown>), ...anyBody(req.body) }));
   if (!r.ok) return res.status(400).json({ error: `Lead rejected: ${r.reason}` });
   res.status(r.duplicate ? 200 : 201).json({ ok: true, duplicate: !!r.duplicate });
 }));
