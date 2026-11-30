@@ -9,10 +9,11 @@ import { toE164 } from './phone.js';
 import { unsubToken } from './signed.js';
 import { fetchRecording, sendSms } from './twilio.js';
 import { lineFor, sendRcSms } from './ringcentral.js';
+import { sendGhlSms } from './ghl.js';
 
 /** Sends up to `limit` queued messages whose channel has a provider. Safe to run from several workers (row locks). */
 export async function deliverQueued(limit = 50) {
-  const channels = [...(enabled.sms() || enabled.ringcentral() ? ['sms'] : []), ...(enabled.email() ? ['email'] : [])] as ('sms' | 'email')[];
+  const channels = [...(enabled.sms() || enabled.ringcentral() || enabled.ghl() ? ['sms'] : []), ...(enabled.email() ? ['email'] : [])] as ('sms' | 'email')[];
   if (!channels.length) return 0;
   const batch = await db.transaction(async (tx) => {
     const rows = await tx.select({ id: messages.id }).from(messages)
@@ -41,9 +42,17 @@ async function deliverOne(id: string) {
       if (!to) return fail('No valid phone number');
       // Texts go out from the contact's agent's own line when it's a RingCentral number; otherwise through Twilio.
       const owner = lead?.agentId ?? cust?.agentId ?? null;
-      const line = enabled.ringcentral() ? await lineFor(owner) : null;
-      if (line?.provider === 'ringcentral' && owner) {
+      const line = await lineFor(owner);
+      if (line?.provider === 'ringcentral' && owner && enabled.ringcentral()) {
         const r = await sendRcSms(owner, line.number, to, m.body);
+        await db.update(messages).set({ status: 'sent', providerId: r.id, error: null }).where(eq(messages.id, id));
+        return;
+      }
+      // GoHighLevel numbers text through GoHighLevel (billed there). Without Twilio texting, GoHighLevel's default number is used.
+      if (enabled.ghl() && (line?.provider === 'ghl' || !enabled.sms())) {
+        const [cf, ...cl] = (cust?.name ?? '').split(/\s+/);
+        const who = lead ? { firstName: lead.firstName, lastName: lead.lastName } : { firstName: cf, lastName: cl.join(' ') };
+        const r = await sendGhlSms(to, line?.provider === 'ghl' ? line.number : null, m.body, { ...who, email });
         await db.update(messages).set({ status: 'sent', providerId: r.id, error: null }).where(eq(messages.id, id));
         return;
       }

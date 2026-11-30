@@ -3,8 +3,8 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
 
-export type PhoneNumber = { id: string; number: string; label: string | null; userId: string | null; userName: string | null; twilioSid: string | null; provider?: 'twilio' | 'ringcentral'; createdAt: string };
-export type NumbersResp = { numbers: PhoneNumber[]; twilio: boolean; defaultCallerId: string | null };
+export type PhoneNumber = { id: string; number: string; label: string | null; userId: string | null; userName: string | null; twilioSid: string | null; provider?: 'twilio' | 'ringcentral' | 'ghl'; createdAt: string };
+export type NumbersResp = { numbers: PhoneNumber[]; twilio: boolean; ghl?: boolean; defaultCallerId: string | null };
 export const useNumbers = () => useQuery({ queryKey: ['numbers'], queryFn: () => api<NumbersResp>('/admin/numbers') });
 
 /** +15125550123 → (512) 555-0123 */

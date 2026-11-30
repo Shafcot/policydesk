@@ -7,7 +7,8 @@ import { db } from '../db/client.js';
 import { phoneNumbers, users } from '../db/schema.js';
 import { ah, badRequest, notFound } from '../lib/http.js';
 import { requireAdmin, type AuthedRequest } from '../middleware/auth.js';
-import { cfg } from '../integrations/settings.js';
+import { cfg, enabled } from '../integrations/settings.js';
+import { GhlError, importGhlNumbers } from '../integrations/ghl.js';
 import { toE164 } from '../integrations/phone.js';
 import { twilioClient } from '../integrations/twilio.js';
 import { insertReturning, updateReturning, rowsOf } from '../db/helpers.js';
@@ -50,7 +51,7 @@ const list = async (agencyId: string) => {
 };
 
 numbersRouter.get('/admin/numbers', requireAdmin, ah<AuthedRequest>(async (req, res) => {
-  res.json({ numbers: await list(req.user.agencyId), twilio: twilioRest(), defaultCallerId: cfg.twilio().callerId || null });
+  res.json({ numbers: await list(req.user.agencyId), twilio: twilioRest(), ghl: enabled.ghl(), defaultCallerId: cfg.twilio().callerId || null });
 }));
 
 /** Adds a number the agency already has (e.g. ported, or already in the Twilio account). */
@@ -62,10 +63,14 @@ numbersRouter.post('/admin/numbers', requireAdmin, ah<AuthedRequest>(async (req,
     const found = await twilioClient().incomingPhoneNumbers.list({ phoneNumber: b.number, limit: 1 }).catch(() => []);
     twilioSid = found[0]?.sid ?? null;
     if (twilioSid) await connectToCrm(twilioSid).catch((e) => { warning = `Added, but its call settings could not be updated: ${e.message}`; });
-    else warning = 'This number is not in the connected Twilio account, so calls to it won’t reach the CRM until it is ported to Twilio.';
+    else warning = enabled.ghl()
+      ? 'Added as a GoHighLevel number: texts go through GoHighLevel. Calls to it keep ringing in GoHighLevel.'
+      : 'This number is not in the connected Twilio account, so calls to it won’t reach the CRM until it is ported to Twilio.';
   }
+  // A number that isn't in Twilio but GoHighLevel is connected: it's one of the GoHighLevel numbers.
+  const provider = !twilioSid && enabled.ghl() ? 'ghl' : 'twilio';
   const row = await db.transaction(async (tx) => {
-    const [n] = await insertReturning(tx, phoneNumbers, { agencyId: req.user.agencyId, number: b.number, label: b.label || null, twilioSid });
+    const [n] = await insertReturning(tx, phoneNumbers, { agencyId: req.user.agencyId, number: b.number, label: b.label || null, twilioSid, provider });
     if (b.userId) await assign(tx, req.user.agencyId, n.id, b.userId);
     return n;
   });
@@ -85,6 +90,13 @@ numbersRouter.post('/admin/numbers/sync', requireAdmin, ah<AuthedRequest>(async 
     added++;
   }
   res.json({ added, total: all.length });
+}));
+
+/** Adds the GoHighLevel sub-account's numbers (texts go through GoHighLevel) and gives each to the user it is named after. */
+numbersRouter.post('/admin/numbers/sync-ghl', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+  if (!enabled.ghl()) throw badRequest('Connect GoHighLevel in Settings → Integrations first.');
+  try { res.json(await importGhlNumbers(req.user.agencyId)); }
+  catch (e) { throw badRequest(e instanceof GhlError ? e.message : String(e)); }
 }));
 
 /** Numbers available to buy (US/CA local), optionally by area code. */

@@ -50,7 +50,22 @@ function joinRoom(vr: VR, id: string, o: { label: string; start?: boolean; wait?
 
 const live = (id: string) => db.query.liveCalls.findFirst({ where: eq(liveCalls.id, id) });
 const patchLive = async (id: string, v: Partial<Live>): Promise<Live> => { await db.update(liveCalls).set(v).where(eq(liveCalls.id, id)); return (await db.query.liveCalls.findFirst({ where: eq(liveCalls.id, id) }))!; };
-const callerIdFor = (u: Pick<User, 'twilioNumber'> | null | undefined) => u?.twilioNumber || cfg.twilio().callerId;
+let verifiedCache: { at: number; set: Set<string> } | null = null;
+/** Numbers Twilio lets us show as caller ID without owning them (Twilio Console → Verified Caller IDs). */
+async function verifiedCallerIds() {
+  if (verifiedCache && Date.now() - verifiedCache.at < 10 * 60_000) return verifiedCache.set;
+  const list = await twilioClient().outgoingCallerIds.list({ limit: 200 }).catch(() => []);
+  verifiedCache = { at: Date.now(), set: new Set(list.map((x) => x.phoneNumber)) };
+  return verifiedCache.set;
+}
+/** The agent's own number, unless it lives elsewhere (GoHighLevel, RingCentral) and Twilio hasn't verified it as a caller ID. */
+async function callerIdFor(u: Pick<User, 'twilioNumber'> | null | undefined) {
+  const own = u?.twilioNumber;
+  if (!own) return cfg.twilio().callerId;
+  const n = await db.query.phoneNumbers.findFirst({ where: eq(phoneNumbers.number, own) });
+  if (!n || n.provider === 'twilio') return own;
+  return (await verifiedCallerIds()).has(own) ? own : cfg.twilio().callerId;
+}
 
 /** Tells the agent's browser and the admins' live-calls view what changed. */
 async function push(c: Live, state?: 'ringing' | 'connected' | 'ended', extra: Record<string, unknown> = {}) {
@@ -164,7 +179,7 @@ callWebhooks.post('/conf-events', form, requireTwilioSignature, ah(async (req, r
     const agent = fresh.agentId ? await db.query.users.findFirst({ where: eq(users.id, fresh.agentId) }) : null;
     try {
       const call = await twilioClient().calls.create({
-        to: fresh.customerNumber, from: callerIdFor(agent), timeout: 25,
+        to: fresh.customerNumber, from: await callerIdFor(agent), timeout: 25,
         url: hook('customer-join', fresh.id), statusCallback: hook('customer-status', fresh.id), statusCallbackEvent: ['ringing', 'answered', 'completed'],
       });
       await patchLive(fresh.id, { customerCallSid: call.sid });
@@ -383,7 +398,7 @@ export async function startTransfer(c: Live, by: User, t: { mode: 'warm' | 'blin
   const number = t.number ? toE164(t.number) : null;
   if (!target && !number) throw new Error('Pick an agent or enter a valid number');
   const leg = await twilioClient().calls.create({
-    to: target ? `client:${target.id}` : number!, from: target ? c.customerNumber : callerIdFor(by), timeout: 25,
+    to: target ? `client:${target.id}` : number!, from: target ? c.customerNumber : await callerIdFor(by), timeout: 25,
     url: hook('transfer-join', c.id), statusCallback: hook('transfer-status', c.id), statusCallbackEvent: ['answered', 'completed'],
   });
   const label = target?.name ?? number!;

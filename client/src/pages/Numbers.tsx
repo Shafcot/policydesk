@@ -24,15 +24,17 @@ export function Numbers() {
   const patch = useMutation({ mutationFn: (b: { id: string; userId?: string | null; label?: string | null }) => api(`/admin/numbers/${b.id}`, { method: 'PATCH', json: { userId: b.userId, label: b.label } }), onSuccess: (_r, b) => { refresh(); toast(b.userId === undefined ? 'Label saved' : b.userId ? 'Number assigned' : 'Number unassigned'); }, onError: (e) => toast(err(e), 'alert') });
   const rc = useRingCentralStatus();
   const syncRc = useMutation({ mutationFn: () => api<{ added: number; total: number; failed: number }>('/admin/numbers/sync-ringcentral', { method: 'POST' }), onSuccess: (r) => { refresh(); toast(r.added ? `Added ${r.added} RingCentral number${r.added === 1 ? '' : 's'}` : `All ${r.total} RingCentral numbers are already listed${r.failed ? ` (${r.failed} sign-in${r.failed === 1 ? '' : 's'} need reconnecting)` : ''}`); }, onError: (e) => toast(err(e), 'alert') });
+  const syncGhl = useMutation({ mutationFn: () => api<{ added: number; assigned: number; total: number }>('/admin/numbers/sync-ghl', { method: 'POST' }), onSuccess: (r) => { refresh(); toast(r.added ? `Added ${r.added} GoHighLevel number${r.added === 1 ? '' : 's'}${r.assigned ? `, ${r.assigned} given to the matching user` : ''}` : `All ${r.total} GoHighLevel numbers are already listed`); }, onError: (e) => toast(err(e), 'alert') });
   const sync = useMutation({ mutationFn: () => api<{ added: number; total: number }>('/admin/numbers/sync', { method: 'POST' }), onSuccess: (r) => { refresh(); toast(r.added ? `Added ${r.added} number${r.added === 1 ? '' : 's'} from Twilio` : `All ${r.total} Twilio numbers are already listed`); }, onError: (e) => toast(err(e), 'alert') });
   if (!nums.data || !team.data) return <Loading />;
-  const { numbers, twilio, defaultCallerId } = nums.data;
+  const { numbers, twilio, ghl, defaultCallerId } = nums.data;
   const active = team.data.filter((u) => u.active !== false);
   return (
     <>
-      <PageHead title="Phone numbers" sub="Each user calls from their own number, and calls to that number ring them in the browser. A user has one number at a time. Numbers can be on Twilio or RingCentral."
+      <PageHead title="Phone numbers" sub="Each user calls from their own number, and calls to that number ring them in the browser. A user has one number at a time. Numbers can be on Twilio, RingCentral or GoHighLevel (texts through GoHighLevel)."
         actions={<>
           {rc.data?.enabled && <button className="btn" disabled={syncRc.isPending} onClick={() => syncRc.mutate()}><Icon name="download" className="sm" />{syncRc.isPending ? 'Importing…' : 'Import from RingCentral'}</button>}
+          {ghl && <button className="btn" disabled={syncGhl.isPending} onClick={() => syncGhl.mutate()}><Icon name="download" className="sm" />{syncGhl.isPending ? 'Importing…' : 'Import from GoHighLevel'}</button>}
           {twilio && <button className="btn" disabled={sync.isPending} onClick={() => sync.mutate()}><Icon name="download" className="sm" />{sync.isPending ? 'Importing…' : 'Import from Twilio'}</button>}
           <button className="btn" onClick={() => setModal('add')}><Icon name="plus" className="sm" />Add a number</button>
           <button className="btn primary" onClick={() => setModal('buy')}><Icon name="phone" className="sm" />Buy a number</button>
@@ -49,7 +51,7 @@ export function Numbers() {
                   <option value="">Not assigned</option>
                   {active.map((u) => <option key={u.id} value={u.id}>{u.name}{u.twilioNumber && u.twilioNumber !== n.number ? ` (replaces ${prettyNumber(u.twilioNumber)})` : ''}</option>)}
                 </select></td>
-                <td>{n.provider === 'ringcentral' ? <Pill color="--accent">RingCentral</Pill> : n.twilioSid ? <Pill color="--ok">Twilio</Pill> : <Pill color="--s9">Not in Twilio</Pill>}</td>
+                <td>{n.provider === 'ringcentral' ? <Pill color="--accent">RingCentral</Pill> : n.provider === 'ghl' ? <Pill color="--accent">GoHighLevel</Pill> : n.twilioSid ? <Pill color="--ok">Twilio</Pill> : <Pill color="--s9">Not in Twilio</Pill>}</td>
                 <td className="r"><button className="btn sm danger" onClick={() => setRemoving(n)}><Icon name="trash" className="sm" />Remove</button></td>
               </tr>
             ))}
@@ -104,7 +106,7 @@ function RemoveModal({ n, onClose }: { n: PhoneNumber; onClose: () => void }) {
     <Modal title={`Remove ${prettyNumber(n.number)}?`} onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary danger-fill" disabled={del.isPending} onClick={() => del.mutate()}>{release ? 'Release number' : 'Remove from list'}</button></>}>
       <p>{n.userName ? `${n.userName} will call from the default caller ID until you give them another number.` : 'It’s not assigned to anyone.'}</p>
-      {n.twilioSid && n.provider !== 'ringcentral' && <label className="check"><input type="checkbox" checked={release} onChange={(e) => setRelease(e.target.checked)} />Also release it from Twilio (stops the monthly charge; the number can’t be recovered)</label>}
+      {n.twilioSid && n.provider === 'twilio' && <label className="check"><input type="checkbox" checked={release} onChange={(e) => setRelease(e.target.checked)} />Also release it from Twilio (stops the monthly charge; the number can’t be recovered)</label>}
     </Modal>
   );
 }

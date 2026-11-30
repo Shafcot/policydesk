@@ -24,6 +24,11 @@ export const GROUPS: Group[] = [
     { key: 'TWILIO_CALLER_ID', label: 'Default caller ID', placeholder: '+15125550100', hint: 'Used when a user has no number of their own.' },
     { key: 'CALL_RECORDING_NOTICE', label: 'Recording notice (optional)', placeholder: 'This call may be recorded for quality.' },
   ] },
+  { id: 'ghl', name: 'GoHighLevel: texting from GoHighLevel numbers', about: 'For numbers that stay in GoHighLevel (LC Phone). Texts to and from those numbers go through GoHighLevel and are billed there. In GoHighLevel: Settings → Private Integrations → Create (scopes: conversations, conversations/message, contacts, locations read, phone numbers read). The Location ID is in the GoHighLevel address bar after /location/. For replies, create a GoHighLevel workflow: trigger "Customer Replied" (channel SMS) → action "Webhook" (POST) to the reply address shown below.', fields: [
+    { key: 'GHL_API_KEY', label: 'Private Integration key', secret: true, placeholder: 'pit-…' },
+    { key: 'GHL_LOCATION_ID', label: 'Location ID' },
+    { key: 'GHL_INBOUND_KEY', label: 'Reply webhook secret', secret: true, hint: 'Any random text. It goes at the end of the reply address: …/webhooks/ghl?key=<this text>' },
+  ] },
   { id: 'ringcentral', name: 'RingCentral: calling and texting from RingCentral numbers', about: 'For agents whose number is on RingCentral. Create an app at developers.ringcentral.com (REST API app, 3-legged OAuth with authorization code, app scopes: VoIP Calling, Read Accounts, Read Call Log, Read Call Recording, SMS, Read Messages, Webhook Subscriptions) and add the redirect address shown below. Each user then connects their own RingCentral line from their profile.', fields: [
     { key: 'RINGCENTRAL_CLIENT_ID', label: 'Client ID' },
     { key: 'RINGCENTRAL_CLIENT_SECRET', label: 'Client secret', secret: true },
