@@ -4,7 +4,7 @@ import { Router } from 'express';
 import { aliasedTable, and, desc, eq, gte, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { agencies, leads, leadSources, templates, users } from '../db/schema.js';
+import { agencies, customers, leads, leadSources, messages, templates, users } from '../db/schema.js';
 import { BAD_REASONS, DEFAULT_SETTINGS, LINES } from '../domain.js';
 import { toE164 } from '../integrations/phone.js';
 import { env } from '../config.js';
@@ -173,6 +173,23 @@ adminRouter.delete('/templates/:id', ah<AuthedRequest>(async (req, res) => {
 
 
 /* ---------- bad leads report (bad number / unreachable / Do Not Solicit / Do Not Call) ---------- */
+
+/** What went out through each provider: counts, plus every text sent through GoHighLevel (who and what). */
+adminRouter.get('/messages/summary', ah<AuthedRequest>(async (req, res) => {
+  const ag = req.user.agencyId;
+  const scope = sql`(${leads.agencyId} = ${ag} or ${customers.agencyId} = ${ag})`;
+  const counts = await db.select({ channel: messages.channel, status: messages.status, automated: messages.automated, n: sql<number>`count(*)` })
+    .from(messages).leftJoin(leads, eq(messages.leadId, leads.id)).leftJoin(customers, eq(messages.customerId, customers.id))
+    .where(and(eq(messages.direction, 'out'), scope)).groupBy(messages.channel, messages.status, messages.automated);
+  const ghl = await db.select({ id: messages.id, body: messages.body, automated: messages.automated, createdAt: messages.createdAt, leadId: messages.leadId, first: leads.firstName, last: leads.lastName, phone: leads.phone, cust: customers.name, custPhone: customers.phone })
+    .from(messages).leftJoin(leads, eq(messages.leadId, leads.id)).leftJoin(customers, eq(messages.customerId, customers.id))
+    .where(and(eq(messages.direction, 'out'), sql`${messages.providerId} like 'ghl:%'`, scope)).orderBy(messages.createdAt).limit(5000);
+  res.json({
+    counts: counts.map((c) => ({ ...c, n: Number(c.n) })),
+    ghlSent: ghl.length,
+    ghl: ghl.map((m) => ({ leadId: m.leadId, name: m.first ? `${m.first} ${m.last}` : m.cust, phone: m.phone ?? m.custPhone, automated: m.automated, createdAt: m.createdAt, body: m.body.slice(0, 160) })),
+  });
+}));
 
 adminRouter.get('/bad-leads', ah<AuthedRequest>(async (req, res) => {
   const f = z.object({

@@ -1,5 +1,5 @@
 // Outbox: delivers queued SMS/email through Twilio / SendGrid, and turns call recordings into transcripts + summaries.
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, lt } from 'drizzle-orm';
 import { env } from '../config.js';
 import { db } from '../db/client.js';
 import { callRecordings, calls, customers, leads, messages } from '../db/schema.js';
@@ -11,8 +11,21 @@ import { fetchRecording, sendSms } from './twilio.js';
 import { lineFor, sendRcSms } from './ringcentral.js';
 import { sendGhlSms } from './ghl.js';
 
+/** A queued message older than this is never sent: it was written for a moment that has passed. */
+export const OUTBOX_MAX_AGE_HOURS = 6;
+export const EXPIRED_ERROR = 'Not sent: it waited too long in the outbox (texting or email wasn’t connected yet).';
+
+/** Marks old queued messages as not sent, so connecting a provider never releases a backlog of stale texts or emails. */
+export async function expireStaleQueued() {
+  const cutoff = new Date(Date.now() - OUTBOX_MAX_AGE_HOURS * 3600_000);
+  const r = await db.update(messages).set({ status: 'failed', error: EXPIRED_ERROR })
+    .where(and(eq(messages.status, 'queued'), eq(messages.direction, 'out'), lt(messages.createdAt, cutoff)));
+  return (r as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0;
+}
+
 /** Sends up to `limit` queued messages whose channel has a provider. Safe to run from several workers (row locks). */
 export async function deliverQueued(limit = 50) {
+  await expireStaleQueued();
   const channels = [...(enabled.sms() || enabled.ringcentral() || enabled.ghl() ? ['sms'] : []), ...(enabled.email() ? ['email'] : [])] as ('sms' | 'email')[];
   if (!channels.length) return 0;
   const batch = await db.transaction(async (tx) => {
