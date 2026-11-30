@@ -3,8 +3,9 @@ import { Router } from 'express';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { appointments, calls, favorites, leads, messages, templates, users } from '../db/schema.js';
-import { CARRIERS } from '../domain.js';
+import { appointments, calls, favorites, leads, messages, notes, templates, users } from '../db/schema.js';
+import { CARRIERS, lineType } from '../domain.js';
+import { toE164 } from '../integrations/phone.js';
 import { ah, badRequest, forbidden, notFound } from '../lib/http.js';
 import type { AuthedRequest } from '../middleware/auth.js';
 import { getSettings, notify } from '../services/rules.js';
@@ -120,6 +121,39 @@ workRouter.post('/leads/:id/read', ah<AuthedRequest>(async (req, res) => {
   const lead = await getVisibleLead(req.user, String(req.params.id));
   await db.update(messages).set({ readAt: new Date() }).where(and(eq(messages.leadId, lead.id), eq(messages.direction, 'in'), isNull(messages.readAt)));
   res.json({ ok: true });
+}));
+
+/** Text or email someone who isn't in Bliss yet (or find them if they are). New people are saved as a lead owned by the
+ *  sender so replies land in the same conversation. No automations run for them. */
+workRouter.post('/messages/direct', ah<AuthedRequest>(async (req, res) => {
+  const b = z.object({
+    channel: z.enum(['sms', 'email']), to: z.string().trim().min(3).max(200),
+    firstName: z.string().trim().max(80).optional(), lastName: z.string().trim().max(80).optional(),
+    subject: z.string().max(240).optional(), body: z.string().min(1).max(5000),
+  }).parse(req.body);
+  const phone = b.channel === 'sms' ? toE164(b.to) : null;
+  const email = b.channel === 'email' ? b.to.toLowerCase() : null;
+  if (b.channel === 'sms' && !phone) throw badRequest('Enter a valid phone number');
+  if (b.channel === 'email' && !z.string().email().safeParse(email).success) throw badRequest('Enter a valid email address');
+  if (b.channel === 'email' && !b.subject?.trim()) throw badRequest('Add a subject');
+  const digits = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '').slice(-10);
+  const pool = await db.select().from(leads).where(and(eq(leads.agencyId, req.user.agencyId),
+    phone ? sql`${leads.phone} like ${`%${digits(phone).slice(-4)}`}` : eq(leads.email, email!)));
+  let lead = pool.find((l) => (phone ? digits(l.phone) === digits(phone) : (l.email ?? '').toLowerCase() === email));
+  if (lead && req.user.role !== 'admin' && lead.agentId !== req.user.id) throw forbidden('This person is already a lead owned by another agent');
+  if (!lead) {
+    const name = [b.firstName, b.lastName].filter(Boolean).join(' ');
+    [lead] = await insertReturning(db, leads, {
+      agencyId: req.user.agencyId, firstName: b.firstName || (phone ?? email!).slice(0, 80), lastName: b.lastName || '-',
+      phone: phone ?? '', email, line: 'Auto', type: lineType('Auto'), source: 'Direct message', agentId: req.user.id,
+    });
+    await db.insert(notes).values({ leadId: lead.id, userId: req.user.id, body: `Added when ${req.user.name} sent ${name || 'them'} a${b.channel === 'sms' ? ' text' : 'n email'}.` });
+  }
+  if (lead.optOut) throw badRequest('This person opted out. Messages are blocked.');
+  if (b.channel === 'email' && !lead.email) [lead] = await updateReturning(db, leads, { email }, eq(leads.id, lead.id));
+  const m = await queueMessage(db, { kind: 'lead', id: lead.id }, { channel: b.channel, subject: b.subject, body: b.body, userId: req.user.id });
+  if (!m) throw badRequest('This person cannot receive that message');
+  res.status(201).json({ leadId: lead.id, message: m });
 }));
 
 /** Send SMS/email. Stored as "queued" until Twilio/SendGrid are connected in Milestone 3. */

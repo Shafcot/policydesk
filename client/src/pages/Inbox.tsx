@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
+import { useToast } from '../lib/toast';
+import { Icon } from '../components/Icon';
 import { useMe } from '../lib/auth';
 import { STG, type LeadDetail, type Stage } from '../lib/domain';
 import { ago, fdt } from '../lib/format';
 import { useOpenLead } from '../lib/leadLink';
-import { Avatar, Empty, Loading, PageHead, StagePill } from '../components/ui';
+import { Avatar, Empty, Loading, Modal, PageHead, StagePill } from '../components/ui';
 import { Composer } from '../components/Composer';
 
 type Conv = { leadId: string; name: string; stage: Stage; phone: string; email: string | null; optOut: boolean; lastAt: string; unread: number; sms: number; email_count: number; last: { channel: 'sms' | 'email'; direction: 'in' | 'out'; subject: string | null; body: string } | null };
@@ -16,12 +18,15 @@ export function Inbox() {
   const [f, setF] = useState<Filter>('all');
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<string | null>(null);
+  const [compose, setCompose] = useState(false);
   const { data, isLoading } = useQuery({ queryKey: ['inbox'], queryFn: () => api<Conv[]>('/inbox'), refetchInterval: 30_000 });
   const list = (data ?? []).filter((c) => (f === 'sms' ? c.sms > 0 : f === 'email' ? c.email_count > 0 : f === 'unread' ? c.unread > 0 : true) && (!q || c.name.toLowerCase().includes(q.toLowerCase())));
   const current = sel && list.find((c) => c.leadId === sel) ? sel : list[0]?.leadId ?? null;
   return (
     <>
-      <PageHead title="Inbox" sub={isAdmin ? 'Every SMS and email conversation.' : 'SMS and email with your leads only.'} />
+      <PageHead title="Inbox" sub={isAdmin ? 'Every SMS and email conversation.' : 'SMS and email with your leads only.'}
+        actions={<button className="btn primary" onClick={() => setCompose(true)}><Icon name="plus" className="sm" />New message</button>} />
+      {compose && <NewMessage onClose={() => setCompose(false)} onSent={(id) => { setCompose(false); setF('all'); setQ(''); setSel(id); }} />}
       <section className="panel inbox">
         <div className="inbox-list">
           <div style={{ padding: 12, display: 'grid', gap: 8, borderBottom: '1px solid var(--line)' }}>
@@ -78,5 +83,35 @@ function Thread({ leadId, filter }: { leadId: string; filter: Filter }) {
         <Composer lead={l} channel={channel} />
       </div>
     </>
+  );
+}
+
+/** Text or email anyone: a phone number or email address that may not be a lead yet. */
+function NewMessage({ onClose, onSent }: { onClose: () => void; onSent: (leadId: string) => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [f, setF] = useState({ channel: 'sms' as 'sms' | 'email', to: '', firstName: '', lastName: '', subject: '', body: '' });
+  const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
+  const send = useMutation({
+    mutationFn: () => api<{ leadId: string }>('/messages/direct', { method: 'POST', json: { ...f, firstName: f.firstName || undefined, lastName: f.lastName || undefined, subject: f.channel === 'email' ? f.subject : undefined } }),
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['inbox'] }); qc.invalidateQueries({ queryKey: ['lead', r.leadId] }); toast(f.channel === 'sms' ? 'Text sent' : 'Email sent'); onSent(r.leadId); },
+    onError: (e) => toast(e instanceof ApiError ? e.message : 'Could not send', 'alert'),
+  });
+  const ok = f.to.trim().length > 2 && f.body.trim() && (f.channel === 'sms' || f.subject.trim());
+  return (
+    <Modal title="New message" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!ok || send.isPending} onClick={() => send.mutate()}>{send.isPending ? 'Sending…' : 'Send'}</button></>}>
+      <div style={{ display: 'grid', gap: 12 }}>
+        <div className="seg" style={{ justifySelf: 'start' }}>{(['sms', 'email'] as const).map((k) => <button key={k} className={f.channel === k ? 'on' : ''} onClick={() => set('channel', k)}>{k === 'sms' ? 'Text' : 'Email'}</button>)}</div>
+        <div className="field"><label htmlFor="nm-to">{f.channel === 'sms' ? 'Phone number' : 'Email address'}</label>
+          <input id="nm-to" className={`input ${f.channel === 'sms' ? 'mono' : ''}`} inputMode={f.channel === 'sms' ? 'tel' : 'email'} placeholder={f.channel === 'sms' ? '(651) 555-0100' : 'name@example.com'} value={f.to} onChange={(e) => set('to', e.target.value)} /></div>
+        <div className="row" style={{ gap: 8 }}>
+          <div className="field" style={{ flex: 1 }}><label htmlFor="nm-first">First name (optional)</label><input id="nm-first" className="input" value={f.firstName} onChange={(e) => set('firstName', e.target.value)} /></div>
+          <div className="field" style={{ flex: 1 }}><label htmlFor="nm-last">Last name (optional)</label><input id="nm-last" className="input" value={f.lastName} onChange={(e) => set('lastName', e.target.value)} /></div>
+        </div>
+        {f.channel === 'email' && <div className="field"><label htmlFor="nm-subj">Subject</label><input id="nm-subj" className="input" value={f.subject} onChange={(e) => set('subject', e.target.value)} /></div>}
+        <div className="field"><label htmlFor="nm-body">Message</label><textarea id="nm-body" className="input" rows={5} value={f.body} onChange={(e) => set('body', e.target.value)} /></div>
+        <p className="help">If this person isn’t in Bliss yet, they’re saved as a lead assigned to you so their replies show up here. No automations are sent to them.</p>
+      </div>
+    </Modal>
   );
 }
