@@ -222,6 +222,9 @@ adminRouter.post('/text-purge', ah<AuthedRequest>(async (req, res) => {
   await del('notes', sql`delete from notes where lower(body) like ${like}`);
   await del('team_emails', sql`delete from team_emails where lower(body) like ${like} or lower(subject) like ${like}`);
   await del('notifications', sql`delete from notifications where lower(cast(text as char)) like ${like}`).catch(() => { deleted.notifications = -1; });
+  // Removed (inactive) users are kept for history; give them a neutral email instead.
+  const r = await db.execute(sql`update users set email = concat('removed-', left(id, 8), '@bliss-erp.com') where active = false and lower(email) like ${like}`);
+  deleted.removedUserEmails = (r as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? 0;
   res.json({ deleted, remaining: await findText(q) });
 }));
 
