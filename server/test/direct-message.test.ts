@@ -41,3 +41,15 @@ describe('new message to anyone', () => {
     expect(r.status).toBe(400);
   });
 });
+
+describe('booking link in texts', () => {
+  it('gives a lead with no agent the agency owner’s booking page, not the bare site', async () => {
+    const { varsFor, contactFor } = await import('../src/services/messaging.js');
+    const admin = await as(ADMIN);
+    const r = await admin.post('/api/messages/direct', { channel: 'sms', to: freshPhone(), body: 'x' });
+    await db.update(leads).set({ agentId: null }).where(eq(leads.id, r.body.leadId));
+    const c = await contactFor(db, { kind: 'lead', id: r.body.leadId });
+    const v = await varsFor(db, c!);
+    expect(v.booking).toMatch(/\/book\/[a-z0-9-]+$/);
+  });
+});

@@ -14,7 +14,7 @@ import { ah } from '../lib/http.js';
 import { getSettings, notify } from '../services/rules.js';
 import { emit } from '../services/realtime.js';
 import { isBusinessTime } from '../services/hours.js';
-import { bookingUrl, queueMessage } from '../services/messaging.js';
+import { agencyBooker, bookingUrl, queueMessage } from '../services/messaging.js';
 import { attachRecording } from './delivery.js';
 import { last10, toE164 } from './phone.js';
 import { cfg } from './settings.js';
@@ -371,7 +371,7 @@ export async function missedText(agencyId: string, userId: string | null, from: 
   const recent = await rowsOf(db, sql`select 1 from messages where lead_id = ${lead.id} and direction = 'out' and channel = 'sms' and automated = true and body like ${'%/book/%'} and created_at > now() - interval 12 hour limit 1`);
   if (recent.length) return null;
   const owner = agent ?? (lead.agentId ? await db.query.users.findFirst({ where: eq(users.id, lead.agentId) }) : null)
-    ?? (await db.query.users.findFirst({ where: and(eq(users.agencyId, agencyId), eq(users.role, 'admin')) }));
+    ?? (await agencyBooker(db, agencyId));
   const body = fill(st.missedCallText, await agencyLabel(agencyId)).replaceAll('{booking}', bookingUrl(owner?.bookingSlug));
   return queueMessage(db, { kind: 'lead', id: lead.id }, { channel: 'sms', body, automated: true });
 }
