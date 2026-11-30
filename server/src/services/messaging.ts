@@ -54,7 +54,7 @@ export async function varsFor(x: Exec, contact: NonNullable<Awaited<ReturnType<t
   const booker = agent?.bookingSlug && agent.active ? agent : await agencyBooker(x, contact.agencyId);
   const st: AgencySettings = { ...DEFAULT_SETTINGS, ...(agency?.settings ?? {}) };
   return {
-    first: contact.first, agent: agent?.name ?? agency?.name ?? '', agency: agency?.name ?? '', line: contact.line,
+    first: contact.first, agent: agent?.name ?? booker?.name ?? agency?.name ?? '', agency: agency?.name ?? '', line: contact.line,
     booking: bookingUrl(booker?.bookingSlug), google: st.reviewLinks.google, facebook: st.reviewLinks.facebook, yelp: st.reviewLinks.yelp,
   };
 }

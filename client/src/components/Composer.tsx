@@ -19,16 +19,17 @@ export function Composer({ lead, channel }: { lead: LeadLite; channel: 'sms' | '
   const [body, setBody] = useState('');
   const send = useMutation({
     mutationFn: () => api(`/leads/${lead.id}/messages`, { method: 'POST', json: { channel, subject: subject || undefined, body } }),
-    onSuccess: () => { setBody(''); setSubject(''); ['lead', 'inbox'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast(`${channel === 'sms' ? 'Text' : 'Email'} queued. It sends once ${channel === 'sms' ? 'Twilio' : 'SendGrid'} is connected.`, channel === 'sms' ? 'msg' : 'mail'); },
+    onSuccess: () => { setBody(''); setSubject(''); ['lead', 'inbox'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast(`${channel === 'sms' ? 'Text' : 'Email'} sent`, channel === 'sms' ? 'msg' : 'mail'); },
     onError: (e) => toast(e instanceof ApiError ? e.message : 'Could not send', 'alert'),
   });
   if (lead.optOut) return <div className="optout"><Icon name="lock" className="sm" />This lead opted out. Messaging is disabled.</div>;
   if (channel === 'email' && !lead.email) return <p className="help">This lead has no email address. Add one on the lead page to send email.</p>;
-  const agentName = lead.agentName ?? user?.name ?? '';
+  // The person sending: their name and their booking page (the lead's owner only if the sender has none).
+  const agentName = user?.name ?? lead.agentName ?? '';
   const useTpl = (id: string) => {
     const t = tpls.data?.find((x) => x.id === id); if (!t) return;
-    const owner = (team.data ?? []).find((u) => u.id === (lead.agentId ?? user?.id));
-    const v = { first: lead.firstName, agent: agentName, agency: agency?.name ?? '', line: lead.line, booking: bookingLink(owner?.bookingSlug ?? user?.bookingSlug) };
+    const owner = (team.data ?? []).find((u) => u.id === lead.agentId);
+    const v = { first: lead.firstName, agent: agentName, agency: agency?.name ?? '', line: lead.line, booking: bookingLink(user?.bookingSlug ?? owner?.bookingSlug) };
     setBody(fillTemplate(t.body, v)); if (t.subject) setSubject(fillTemplate(t.subject, v));
   };
   return (
