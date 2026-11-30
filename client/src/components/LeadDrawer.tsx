@@ -126,7 +126,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
             {isAdmin
               ? <select className="input" value={l.agentId ?? ''} onChange={(e) => patch.mutate({ agentId: e.target.value || null })}>
                 <option value="">Unassigned</option>
-                {(team.data ?? []).filter((u) => u.role === 'agent').map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                {(team.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}{u.role === 'admin' ? ' (Super Admin)' : ''}</option>)}
               </select>
               : <b>{l.agentName}</b>}</div>
           <div><span>Phone</span><b>{l.phone}</b></div>

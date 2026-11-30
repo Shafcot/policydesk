@@ -7,7 +7,7 @@ import { BAD_REASONS, CALL_RESULTS, LINES, STAGES, lineType } from '../domain.js
 import { markBad } from '../services/badleads.js';
 import { ah, badRequest, forbidden } from '../lib/http.js';
 import { requireAdmin, type AuthedRequest } from '../middleware/auth.js';
-import { assertCanCall, getVisibleLead, leadScope } from '../services/scope.js';
+import { assertCanCall, getViewableLead, getVisibleLead, leadScope, viewScope } from '../services/scope.js';
 import { getSettings, notify, pickAgent, recordCall, setStage } from '../services/rules.js';
 import { fire, stopRuns } from '../services/automation.js';
 import { emitLead } from '../services/realtime.js';
@@ -34,7 +34,7 @@ const ListQuery = z.object({
 
 /** The list filters as SQL, shared by the list and its total so the two always agree. */
 function listWhere(f: z.infer<typeof ListQuery>, user: AuthedRequest['user']) {
-  const where: SQL[] = [leadScope(user)];
+  const where: SQL[] = [viewScope(user)];
   if (f.q) {
     const pattern = `%${f.q.trim()}%`;
     // Case-insensitive through MySQL's default collation.
@@ -43,7 +43,7 @@ function listWhere(f: z.infer<typeof ListQuery>, user: AuthedRequest['user']) {
   }
   if (f.stage) where.push(eq(leads.stage, f.stage));
   if (f.source) where.push(eq(leads.source, f.source));
-  if (f.agent && user.role === 'admin') where.push(f.agent === 'none' ? isNull(leads.agentId) : eq(leads.agentId, f.agent));
+  if (f.agent) where.push(f.agent === 'none' ? isNull(leads.agentId) : eq(leads.agentId, f.agent));
   if (f.line) where.push(eq(leads.line, f.line));
   if (f.type) where.push(eq(leads.type, f.type));
   if (f.days) where.push(gte(leads.createdAt, new Date(Date.now() - f.days * 864e5)));
@@ -111,7 +111,7 @@ export async function createLead(agencyId: string, body: z.infer<typeof NewLead>
 }
 
 leadsRouter.get('/:id', ah<AuthedRequest>(async (req, res) => {
-  const lead = await getVisibleLead(req.user, String(req.params.id));
+  const lead = await getViewableLead(req.user, String(req.params.id));
   const [callRows, noteRows, msgRows, apptRows, cust] = await Promise.all([
     db.select({ c: calls, userName: users.name }).from(calls).leftJoin(users, eq(calls.userId, users.id)).where(eq(calls.leadId, lead.id)).orderBy(desc(calls.startedAt)),
     db.select({ n: notes, userName: users.name }).from(notes).leftJoin(users, eq(notes.userId, users.id)).where(eq(notes.leadId, lead.id)).orderBy(desc(notes.createdAt)),

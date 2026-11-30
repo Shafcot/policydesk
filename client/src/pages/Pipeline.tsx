@@ -12,8 +12,9 @@ import { Avatar, colorFor, PageHead } from '../components/ui';
 import { WonModal } from '../components/WonModal';
 
 export function Pipeline() {
-  const { isAdmin } = useMe();
-  const [agent, setAgent] = useState('');
+  const { isAdmin, me } = useMe();
+  const [pick, setAgent] = useState('');
+  const agent = isAdmin ? pick : me.id;
   const [over, setOver] = useState<Stage | null>(null);
   const [won, setWon] = useState<Lead | null>(null);
   const [, setParams] = useSearchParams();

@@ -43,7 +43,7 @@ export function Leads() {
   const team = useTeam();
   const [deleting, setDeleting] = useState(false);
   const [deleteOne, setDeleteOne] = useState<{ id: string; name: string } | null>(null);
-  const agents = (team.data ?? []).filter((u) => u.role === 'agent');
+  const agents = team.data ?? [];
   const names = useMemo(() => new Map((team.data ?? []).map((u) => [u.id, u.name])), [team.data]);
 
   const query = useQuery({
@@ -79,7 +79,7 @@ export function Leads() {
 
   return (
     <>
-      <PageHead title={isAdmin ? 'Leads' : 'My leads'} sub={(isAdmin ? 'Every lead in the agency. New leads land in intake, tagged by source, then auto-assign.' : 'Only leads assigned to you.') + overallTxt}
+      <PageHead title="Leads" sub={(isAdmin ? 'Every lead in the agency. New leads land in intake, tagged by source, then auto-assign.' : 'Every lead in the agency. You can call and message the leads assigned to you.') + overallTxt}
         actions={<>{isAdmin && <button className="btn" onClick={() => setImporting(true)}><Icon name="upload" className="sm" />Import</button>}<button className="btn" onClick={() => exportCsv(rows, names)}><Icon name="download" className="sm" />Export</button><button className="btn primary" onClick={() => setNewLead(true)}><Icon name="plus" className="sm" />New lead</button></>} />
       <div className="tabs" style={{ marginBottom: 14 }}>
         <button className={tab === 'all' ? 'on' : ''} onClick={() => setTab('all')}>All leads</button>
@@ -89,7 +89,7 @@ export function Leads() {
         <input className="input grow" placeholder="Search name, phone, email" value={f.q} onChange={set('q')} aria-label="Search leads" />
         <select className="input" value={f.stage} onChange={set('stage')} aria-label="Stage"><option value="">All stages</option>{STAGES.map((s) => <option key={s.k} value={s.k}>{s.n}</option>)}</select>
         <select className="input" value={f.source} onChange={set('source')} aria-label="Source"><option value="">All sources</option>{(lookups.data?.sources ?? []).map((s) => <option key={s.id}>{s.name}</option>)}</select>
-        {isAdmin && <select className="input" value={f.agent} onChange={set('agent')} aria-label="Agent"><option value="">All agents</option><option value="none">Unassigned</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
+        {<select className="input" value={f.agent} onChange={set('agent')} aria-label="Agent"><option value="">All agents</option><option value="none">Unassigned</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
         <select className="input" value={f.line} onChange={set('line')} aria-label="Line"><option value="">All lines</option>{LINES.map((l) => <option key={l}>{l}</option>)}</select>
         <select className="input" value={f.type} onChange={set('type')} aria-label="Type"><option value="">Personal & commercial</option><option value="personal">Personal</option><option value="commercial">Commercial</option></select>
         <select className="input" value={f.days} onChange={set('days')} aria-label="Date"><option value="">Any date</option><option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select>

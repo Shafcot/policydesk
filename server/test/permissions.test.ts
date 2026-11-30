@@ -8,22 +8,22 @@ import { ADMIN, DANIEL, MAYA, app, as } from './helpers.js';
 const userId = async (email: string) => (await db.query.users.findFirst({ where: eq(users.email, email) }))!.id;
 
 describe('permissions', () => {
-  it('agents only see their own leads; admins see the whole agency', async () => {
+  it('everyone sees every lead in the agency', async () => {
     const maya = await userId(MAYA);
-    const mine = await (await as(MAYA)).get('/api/leads');
+    const mine = await (await as(MAYA)).get('/api/leads?limit=500');
     expect(mine.status).toBe(200);
-    expect(mine.body.length).toBeGreaterThan(0);
-    expect(mine.body.every((l: { agentId: string }) => l.agentId === maya)).toBe(true);
-
-    const all = await (await as(ADMIN)).get('/api/leads?limit=500');
-    expect(all.body.length).toBeGreaterThan(mine.body.length);
+    expect(mine.body.some((l: { agentId: string }) => l.agentId !== maya)).toBe(true);
+    const own = await (await as(MAYA)).get(`/api/leads?limit=500&agent=${maya}`);
+    expect(own.body.every((l: { agentId: string }) => l.agentId === maya)).toBe(true);
   });
 
-  it("returns 404 for another agent's lead (no existence leak)", async () => {
+  it("lets an agent open another agent's lead but not change it", async () => {
     const daniel = await userId(DANIEL);
     const other = await db.query.leads.findFirst({ where: eq(leads.agentId, daniel) });
-    const r = await (await as(MAYA)).get(`/api/leads/${other!.id}`);
-    expect(r.status).toBe(404);
+    const maya = await as(MAYA);
+    expect((await maya.get(`/api/leads/${other!.id}`)).status).toBe(200);
+    expect((await maya.patch(`/api/leads/${other!.id}`, { stage: 'attempted' })).status).toBe(403);
+    expect((await maya.post(`/api/leads/${other!.id}/messages`, { channel: 'sms', body: 'hi' })).status).toBe(403);
   });
 
   it("won't let an agent log a call on someone else's lead", async () => {

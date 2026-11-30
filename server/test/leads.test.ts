@@ -139,10 +139,13 @@ describe('lead totals', () => {
     const stage = (await a.get('/api/leads/count?stage=won')).body.total;
     expect(stage).toBe((await a.get('/api/leads?stage=won&limit=500')).body.length);
     expect(stage).toBeLessThan(all);
-    // Agents only count their own leads.
+    // Agents see (and count) every lead too; the agent filter narrows it to their own.
     const m = await as(MAYA);
-    const mine = (await m.get('/api/leads/count')).body.total;
-    expect(mine).toBe((await m.get('/api/leads?limit=500')).body.length);
+    expect((await m.get('/api/leads/count')).body.total).toBe(all);
+    const me = (await m.get('/api/auth/me')).body;
+    const meId = me.user?.id ?? me.id;
+    const mine = (await m.get(`/api/leads/count?agent=${meId}`)).body.total;
+    expect(mine).toBe((await m.get(`/api/leads?limit=500&agent=${meId}`)).body.length);
     expect(mine).toBeLessThan(all);
   });
 
