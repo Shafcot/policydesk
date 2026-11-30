@@ -25,3 +25,15 @@ describe('new-lead source filter', () => {
     expect((await a.get('/api/automations')).body.find((x: { id: string }) => x.id === id).triggerConfig.sources).toEqual(['Facebook Ads']);
   });
 });
+
+describe('switching an automation on and off', () => {
+  it('works for long flows without re-sending the steps', async () => {
+    const a = await as(ADMIN);
+    const list = (await a.get('/api/automations')).body as { id: string; active: boolean }[];
+    const target = list[0];
+    const r = await a.patch(`/api/automations/${target.id}`, { active: !target.active });
+    expect(r.status).toBe(200);
+    expect(r.body.active).toBe(!target.active);
+    await a.patch(`/api/automations/${target.id}`, { active: target.active });
+  });
+});

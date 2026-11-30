@@ -59,6 +59,20 @@ describe('GoHighLevel', () => {
     expect((await a.get('/api/admin/numbers')).body.ghl).toBe(true);
   });
 
+  it('a text sent by hand goes out from the sender’s own number; with no number of their own, GoHighLevel’s default', async () => {
+    const admin = await db.query.users.findFirst({ where: eq(users.email, ADMIN) });
+    const [lead] = await db.insert(leads).values({ agencyId: admin!.agencyId, firstName: 'Hand', lastName: 'Sent', phone: freshPhone(), line: 'Auto', type: 'personal', source: 'Referral', agentId: admin!.id }).$returningId();
+    await queueMessage(db, { kind: 'lead', id: lead.id }, { channel: 'sms', body: 'From Gina', userId: ginaId });
+    await deliverQueued();
+    expect(JSON.parse(seen.filter((x) => x.path === '/conversations/messages').at(-1)!.body).fromNumber).toBe(n1);
+    const [lead2] = await db.insert(leads).values({ agencyId: admin!.agencyId, firstName: 'No', lastName: 'Line', phone: freshPhone(), line: 'Auto', type: 'personal', source: 'Referral', agentId: null }).$returningId();
+    await queueMessage(db, { kind: 'lead', id: lead2.id }, { channel: 'sms', body: 'Default number' });
+    await deliverQueued();
+    const m = await db.query.messages.findFirst({ where: eq(messages.leadId, lead2.id) });
+    expect(m?.status).toBe('sent');
+    expect(JSON.parse(seen.filter((x) => x.path === '/conversations/messages').at(-1)!.body).fromNumber).toBeUndefined();
+  });
+
   it('texts through GoHighLevel from the agent’s GoHighLevel number, and takes replies from the workflow webhook', async () => {
     const admin = await db.query.users.findFirst({ where: eq(users.email, ADMIN) });
     const phone = freshPhone();

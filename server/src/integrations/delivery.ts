@@ -53,16 +53,19 @@ async function deliverOne(id: string) {
     if (m.channel === 'sms') {
       const to = toE164(phone);
       if (!to) return fail('No valid phone number');
-      // Texts go out from the contact's agent's own line when it's a RingCentral number; otherwise through Twilio.
-      const owner = lead?.agentId ?? cust?.agentId ?? null;
-      const line = await lineFor(owner);
+      // A text someone sent by hand goes out from their own line; automated texts from the contact's agent's line.
+      const contactOwner = lead?.agentId ?? cust?.agentId ?? null;
+      const senderLine = m.userId ? await lineFor(m.userId) : null;
+      const owner = senderLine ? m.userId : contactOwner;
+      const line = senderLine ?? await lineFor(contactOwner);
       if (line?.provider === 'ringcentral' && owner && enabled.ringcentral()) {
         const r = await sendRcSms(owner, line.number, to, m.body);
         await db.update(messages).set({ status: 'sent', providerId: r.id, error: null }).where(eq(messages.id, id));
         return;
       }
       // GoHighLevel numbers text through GoHighLevel (billed there). Without Twilio texting, GoHighLevel's default number is used.
-      if (enabled.ghl() && (line?.provider === 'ghl' || !enabled.sms())) {
+      // No line of their own: GoHighLevel's default number, since Twilio can't text from a number it doesn't own.
+      if (enabled.ghl() && (line?.provider === 'ghl' || !line || !enabled.sms())) {
         const [cf, ...cl] = (cust?.name ?? '').split(/\s+/);
         const who = lead ? { firstName: lead.firstName, lastName: lead.lastName } : { firstName: cf, lastName: cl.join(' ') };
         const r = await sendGhlSms(to, line?.provider === 'ghl' ? line.number : null, m.body, { ...who, email });

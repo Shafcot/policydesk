@@ -52,7 +52,7 @@ export function Automations() {
     onError: onErr,
   });
   const toggle = useMutation({
-    mutationFn: (a: Automation) => api(`/automations/${a.id}`, { method: 'PUT', json: { ...strip(a), active: !a.active } }),
+    mutationFn: (a: Automation) => api(`/automations/${a.id}`, { method: 'PATCH', json: { active: !a.active } }),
     onSuccess: (_r, a) => { qc.invalidateQueries({ queryKey: ['automations'] }); if (draft?.id === a.id) setDraft({ ...draft, active: !a.active }); toast(`${a.name} ${a.active ? 'paused' : 'turned on'}`); },
     onError: onErr,
   });
