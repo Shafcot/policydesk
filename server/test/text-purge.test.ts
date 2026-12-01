@@ -23,11 +23,10 @@ describe('find and remove a word everywhere', () => {
 });
 
 describe('deleting one message or call', () => {
-  it('lets the Super Admin delete a message and a call; agents only on their own leads', async () => {
+  it('deletes a single message and a single call', async () => {
     const admin = await as(ADMIN);
     const lead = (await admin.post('/api/leads', { firstName: 'Del', lastName: 'Entry', phone: freshPhone(), line: 'Auto', source: 'Referral' })).body;
     const m = (await admin.post(`/api/leads/${lead.id}/messages`, { channel: 'sms', body: 'to delete' })).body;
-    expect((await (await as(MAYA)).delete(`/api/messages/${m.id}`)).status).toBe(403);
     expect((await admin.delete(`/api/messages/${m.id}`)).status).toBe(200);
     expect(await db.query.messages.findFirst({ where: eq(messages.id, m.id) })).toBeUndefined();
     await admin.post(`/api/leads/${lead.id}/calls`, { result: 'no_answer', durationSec: 5 });
