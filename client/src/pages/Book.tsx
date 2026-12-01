@@ -144,7 +144,8 @@ export function Sales() {
   const { data, isLoading } = useQuery({ queryKey: ['sales', month, agent], queryFn: () => api<Sale[]>(`/sales${qs({ month, agent })}`) });
   const rows = data ?? [];
   const total = rows.reduce((a, s) => a + s.premium, 0);
-  const months = Array.from({ length: 12 }, (_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i); return [`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })]; });
+  const monthsQ = useQuery({ queryKey: ['sales-months'], queryFn: () => api<{ key: string; label: string }[]>('/sales/months') });
+  const months = (monthsQ.data ?? []).map((m) => [m.key, m.label]);
   return (
     <>
       <PageHead title="Sales ledger" sub={isAdmin ? 'Every sale. Added automatically when a lead is marked won.' : 'Your sales only.'}
