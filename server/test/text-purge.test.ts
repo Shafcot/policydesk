@@ -56,3 +56,22 @@ describe('target months', () => {
     expect(r.status).toBe(200);
   });
 });
+
+describe('missed calls', () => {
+  it('lists unanswered incoming calls and marks the ones called back since', async () => {
+    const { liveCalls, users: usersT } = await import('../src/db/schema.js');
+    const admin = await db.query.users.findFirst({ where: eq(usersT.email, ADMIN) });
+    const n1 = freshPhone(), n2 = freshPhone();
+    const t0 = new Date(Date.now() - 3600_000);
+    await db.insert(liveCalls).values([
+      { agencyId: admin!.agencyId, direction: 'in', status: 'ended', customerNumber: n1, endReason: 'missed', createdAt: t0 },
+      { agencyId: admin!.agencyId, direction: 'in', status: 'ended', customerNumber: n2, endReason: 'abandoned', createdAt: t0 },
+      { agencyId: admin!.agencyId, direction: 'out', status: 'ended', customerNumber: n1, agentId: admin!.id, endReason: 'completed', createdAt: new Date() },
+      { agencyId: admin!.agencyId, direction: 'in', status: 'ended', customerNumber: freshPhone(), answeredAt: t0, createdAt: t0 },
+    ]);
+    const list = (await (await as(MAYA)).get('/api/calls/missed')).body as { fromNumber: string; calledBack: boolean }[];
+    expect(list.find((m) => m.fromNumber === n1)?.calledBack).toBe(true);
+    expect(list.find((m) => m.fromNumber === n2)?.calledBack).toBe(false);
+    expect(list.every((m) => m.fromNumber !== undefined)).toBe(true);
+  });
+});

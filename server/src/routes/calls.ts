@@ -1,6 +1,6 @@
 // Live calls (admin monitoring), transfers, voicemails and speed-dial contacts.
 import { Router } from 'express';
-import { and, desc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { leads, liveCalls, speedDialContacts, users, voicemails } from '../db/schema.js';
@@ -59,6 +59,24 @@ callsRouter.post('/calls/live/:id/transfer/complete', ah<AuthedRequest>(async (r
 callsRouter.post('/calls/live/:id/transfer/cancel', ah<AuthedRequest>(async (req, res) => {
   await cancelTransfer(await mine(req, String(req.params.id)));
   res.json({ ok: true });
+}));
+
+/* ---------- missed calls ---------- */
+
+/** Incoming calls nobody answered in the last 30 days, newest first, with whether anyone has called the number back since. */
+callsRouter.get('/calls/missed', ah<AuthedRequest>(async (req, res) => {
+  const since = new Date(Date.now() - 30 * 864e5);
+  const rows = await db.select({ c: liveCalls, firstName: leads.firstName, lastName: leads.lastName, userName: users.name }).from(liveCalls)
+    .leftJoin(leads, eq(liveCalls.leadId, leads.id)).leftJoin(users, eq(liveCalls.agentId, users.id))
+    .where(and(eq(liveCalls.agencyId, req.user.agencyId), eq(liveCalls.direction, 'in'), eq(liveCalls.status, 'ended'), isNull(liveCalls.answeredAt), gte(liveCalls.createdAt, since)))
+    .orderBy(desc(liveCalls.createdAt)).limit(100);
+  const backs = rows.length ? await db.select({ n: liveCalls.customerNumber, at: liveCalls.createdAt }).from(liveCalls)
+    .where(and(eq(liveCalls.agencyId, req.user.agencyId), eq(liveCalls.direction, 'out'), gte(liveCalls.createdAt, since), inArray(liveCalls.customerNumber, [...new Set(rows.map((r) => r.c.customerNumber))]))) : [];
+  res.json(rows.map(({ c, firstName, lastName, userName }) => ({
+    id: c.id, fromNumber: c.customerNumber, leadId: c.leadId, leadName: firstName ? `${firstName} ${lastName}`.trim() : null,
+    userName, reason: c.endReason, at: c.createdAt,
+    calledBack: backs.some((b) => b.n === c.customerNumber && b.at > c.createdAt),
+  })));
 }));
 
 /* ---------- voicemails ---------- */
