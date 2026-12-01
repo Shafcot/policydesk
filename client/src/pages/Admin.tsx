@@ -146,7 +146,7 @@ function UserModal({ user, onClose, onInvited }: { user: User | null; onClose: (
 
 type Settings = {
   assignRule: 'round_robin' | 'availability' | 'line'; skipOffline: boolean; skipAtLimit: boolean;
-  attemptsDay1: number; attemptsPerDay: number; maxAttempts: number; retryHours: number; requoteMonths: number; autoRequote: boolean; autoRecycle: boolean;
+  attemptsDay1: number; attemptsPerDay: number; maxAttempts: number; retryHours: number; dialerDelaySec: number; requoteMonths: number; autoRequote: boolean; autoRecycle: boolean;
   teamTarget: number; teamTargetVisible: boolean; businessDays: string[]; businessOpen: string; businessClose: string; timezone: string;
   reviewLinks: { google: string; facebook: string; yelp: string }; optOutKeywords: string[];
   customFields: { key: string; label: string; type: 'text' | 'number' | 'date' }[]; reminderMinutes: number; screeningQuestions: string[];
@@ -190,7 +190,7 @@ export function SettingsPage() {
             <label className="check"><input type="checkbox" checked={s.skipAtLimit} onChange={(e) => set('skipAtLimit', e.target.checked)} />Skip agents at their daily call limit</label>
             <p className="help">No match → the lead stays unassigned in intake and you’re notified.</p>
           </>}
-          {tab === 'calls' && <><h2>Call schedule</h2><div className="form-grid">{num('attemptsDay1', 'Attempts on day 1')}{num('attemptsPerDay', 'Attempts per day after')}{num('maxAttempts', 'Max attempts before Recycled')}{num('retryHours', 'Hours between retries')}</div><p className="help">Per-agent min/max calls per day are set in Users.</p></>}
+          {tab === 'calls' && <><h2>Call schedule</h2><div className="form-grid">{num('attemptsDay1', 'Attempts on day 1')}{num('attemptsPerDay', 'Attempts per day after')}{num('maxAttempts', 'Max attempts before Recycled')}{num('retryHours', 'Hours between retries')}{num('dialerDelaySec', 'Seconds between power-dialer calls')}</div><p className="help">Per-agent min/max calls per day are set in Users.</p></>}
           {tab === 'pipeline' && <>
             <h2>Auto-move rules</h2>
             <label className="check"><input type="checkbox" checked={s.autoRequote} onChange={(e) => set('autoRequote', e.target.checked)} />Quoted or Lost for <input className="input num" type="number" style={{ width: 64 }} value={s.requoteMonths} onChange={(e) => set('requoteMonths', Number(e.target.value))} aria-label="Months" /> months → Ready for Re-Quote + agent reminder</label>

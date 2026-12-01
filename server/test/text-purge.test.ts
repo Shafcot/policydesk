@@ -75,3 +75,29 @@ describe('missed calls', () => {
     expect(list.every((m) => m.fromNumber !== undefined)).toBe(true);
   });
 });
+
+describe('editing a policy', () => {
+  it('updates the policy and its ledger sale', async () => {
+    const admin = await as(ADMIN);
+    const cust = (await admin.get('/api/customers')).body[0];
+    const p = (await admin.post(`/api/customers/${cust.id}/policies`, { carrier: 'Travelers', line: 'Auto', premium: 1200, policyNumber: 'ED-1', effectiveDate: '2026-11-25' })).body;
+    const r = await admin.patch(`/api/policies/${p.id}`, { premium: 1500, carrier: 'Safeco', renewalDate: '2027-12-01', status: 'cancelled' });
+    expect(r.status).toBe(200);
+    expect(r.body.premium).toBe(1500);
+    expect(r.body.status).toBe('cancelled');
+    const { sales } = await import('../src/db/schema.js');
+    const s = await db.query.sales.findFirst({ where: eq(sales.policyId, p.id) });
+    expect(Number(s?.premium)).toBe(1500);
+    expect(s?.carrier).toBe('Safeco');
+  });
+});
+
+describe('power dialer gap', () => {
+  it('defaults to 20 seconds and can be changed by the Super Admin', async () => {
+    const admin = await as(ADMIN);
+    expect((await admin.get('/api/settings/public')).body.dialerDelaySec).toBe(20);
+    await admin.patch('/api/admin/settings', { settings: { dialerDelaySec: 35 } });
+    expect((await (await as(MAYA)).get('/api/settings/public')).body.dialerDelaySec).toBe(35);
+    await admin.patch('/api/admin/settings', { settings: { dialerDelaySec: 20 } });
+  });
+});

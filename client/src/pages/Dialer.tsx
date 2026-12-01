@@ -72,10 +72,12 @@ export function Dialer() {
             {!a ? (
               <div className="dial-idle">
                 <div className="ring"><Icon name="phone" /></div>
-                <h2>{c.auto ? 'Loading next lead…' : 'Power dialer'}</h2>
+                <h2>{c.auto ? (c.nextIn != null ? `Next call in ${c.nextIn}s` : 'Loading next lead…') : 'Power dialer'}</h2>
                 <p className="muted" style={{ maxWidth: 440 }}>Loads the next lead, locks it so no one else calls it, and times the call. Pick a result and the next lead loads automatically. Use the dial pad to call any number.</p>
                 {c.auto
-                  ? <button className="btn lg" onClick={() => c.setAuto(false)}><Icon name="pause" className="sm" />Pause dialing</button>
+                  ? <div className="row" style={{ gap: 8 }}>
+                    {c.nextIn != null && <button className="btn accent lg" onClick={c.callNextNow}><Icon name="phone" className="sm" />Call now</button>}
+                    <button className="btn lg" onClick={() => c.setAuto(false)}><Icon name="pause" className="sm" />Pause dialing</button></div>
                   : <button className="btn accent lg" disabled={!items.length} onClick={() => c.setAuto(true)}><Icon name="play" className="sm fill" />Start dialing · {items.length} in queue</button>}
                 {!isAdmin && <div style={{ width: 'min(360px,100%)' }}><div className="row between"><small className="muted">Calls today</small><small className="num">{calls} · min {me.minCallsPerDay} · max {me.maxCallsPerDay}</small></div><Bar value={pct(calls, me.maxCallsPerDay)} /></div>}
                 {c.voiceReady && <small className="help">Calling from {me.twilioNumber ? pretty(me.twilioNumber) : 'the agency’s default number'}</small>}
@@ -131,7 +133,7 @@ export function Dialer() {
           <MissedCalls onCall={(n) => void dial(n)} />
           <Voicemails onCall={(n) => void dial(n)} />
           <section className="panel"><div className="panel-h"><h3>Call schedule</h3></div><div className="panel-b">
-            <div className="kv"><div><span>Day 1 attempts</span><b className="num">{st?.attemptsDay1 ?? '—'}</b></div><div><span>Then per day</span><b className="num">{st?.attemptsPerDay ?? '—'}</b></div><div><span>Max attempts before Recycled</span><b className="num">{st?.maxAttempts ?? '—'}</b></div><div><span>Retry gap</span><b className="num">{st ? `${st.retryHours}h` : '—'}</b></div></div>
+            <div className="kv"><div><span>Day 1 attempts</span><b className="num">{st?.attemptsDay1 ?? '—'}</b></div><div><span>Then per day</span><b className="num">{st?.attemptsPerDay ?? '—'}</b></div><div><span>Max attempts before Recycled</span><b className="num">{st?.maxAttempts ?? '—'}</b></div><div><span>Retry gap</span><b className="num">{st ? `${st.retryHours}h` : '—'}</b></div><div><span>Gap between power-dialer calls</span><b className="num">{st ? `${st.dialerDelaySec ?? 20}s` : '—'}</b></div></div>
             <p className="help" style={{ marginTop: 10 }}>Unreached numbers go back in the queue next shift. New leads jump to the front of the queue.</p>
           </div></section>
         </div>

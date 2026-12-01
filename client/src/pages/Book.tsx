@@ -103,6 +103,14 @@ function CustomerModal({ id, onClose }: { id: string; onClose: () => void }) {
   const lookups = useLookups();
   const { data: c } = useQuery({ queryKey: ['customer', id], queryFn: () => api<Customer & { policies: Policy[]; history: { calls: number; messages: number; notes: number } | null }>(`/customers/${id}`) });
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<(Policy & { status?: string }) | null>(null);
+  const [e, setE] = useState({ carrier: '', line: 'Auto', premium: '', policyNumber: '', effectiveDate: '', renewalDate: '', status: 'active' });
+  const startEdit = (p: Policy & { status?: string }) => { setEditing(p); setE({ carrier: p.carrier, line: p.line, premium: String(p.premium), policyNumber: p.policyNumber, effectiveDate: p.effectiveDate.slice(0, 10), renewalDate: p.renewalDate.slice(0, 10), status: p.status ?? 'active' }); };
+  const save = useMutation({
+    mutationFn: () => api(`/policies/${editing!.id}`, { method: 'PATCH', json: { ...e, premium: Number(e.premium) } }),
+    onSuccess: () => { ['customer', 'customers', 'policies', 'sales'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); setEditing(null); toast('Policy updated'); },
+    onError: (er) => toast(er instanceof ApiError ? er.message : 'Could not save the policy', 'alert'),
+  });
   const [f, setF] = useState({ carrier: '', line: 'Auto', premium: '', policyNumber: `PL-${Math.floor(100000 + Math.random() * 899999)}`, effectiveDate: new Date().toISOString().slice(0, 10) });
   const add = useMutation({
     mutationFn: () => api(`/customers/${id}/policies`, { method: 'POST', json: { ...f, carrier: f.carrier || lookups.data?.carriers[0], premium: Number(f.premium) } }),
@@ -111,11 +119,23 @@ function CustomerModal({ id, onClose }: { id: string; onClose: () => void }) {
   });
   if (!c) return <Modal title="Customer" onClose={onClose}><Loading /></Modal>;
   return (
-    <Modal wide title={c.name} onClose={onClose} footer={adding
+    <Modal wide title={c.name} onClose={onClose} footer={editing
+      ? <><button className="btn" onClick={() => setEditing(null)}>Cancel</button><button className="btn primary" disabled={!Number(e.premium) || !e.policyNumber.trim() || save.isPending} onClick={() => save.mutate()}>Save changes</button></>
+      : adding
       ? <><button className="btn" onClick={() => setAdding(false)}>Cancel</button><button className="btn primary" disabled={!Number(f.premium) || add.isPending} onClick={() => add.mutate()}>Save policy</button></>
       : <><button className="btn" onClick={onClose}>Close</button><button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" className="sm" />Add policy</button></>}>
       <div className="kv"><div><span>Phone</span><b>{c.phone ?? '—'}</b></div><div><span>Email</span><b>{c.email ?? '—'}</b></div><div><span>Agent</span><b>{c.agentName ?? '—'}</b></div><div><span>Customer since</span><b>{fdateY(c.createdAt)}</b></div></div>
-      {adding ? (
+      {editing ? (
+        <div className="form-grid">
+          <div className="field"><label htmlFor="ep-carrier">Carrier</label><select id="ep-carrier" className="input" value={e.carrier} onChange={(x) => setE({ ...e, carrier: x.target.value })}>{[...new Set([e.carrier, ...(lookups.data?.carriers ?? [])])].filter(Boolean).map((x) => <option key={x}>{x}</option>)}</select></div>
+          <div className="field"><label htmlFor="ep-line">Line</label><select id="ep-line" className="input" value={e.line} onChange={(x) => setE({ ...e, line: x.target.value })}>{LINES.map((x) => <option key={x}>{x}</option>)}</select></div>
+          <div className="field"><label htmlFor="ep-prem">Annual premium ($)</label><input id="ep-prem" className="input num" type="number" value={e.premium} onChange={(x) => setE({ ...e, premium: x.target.value })} /></div>
+          <div className="field"><label htmlFor="ep-no">Policy number</label><input id="ep-no" className="input mono" value={e.policyNumber} onChange={(x) => setE({ ...e, policyNumber: x.target.value })} /></div>
+          <div className="field"><label htmlFor="ep-eff">Effective date</label><input id="ep-eff" className="input" type="date" value={e.effectiveDate} onChange={(x) => setE({ ...e, effectiveDate: x.target.value })} /></div>
+          <div className="field"><label htmlFor="ep-ren">Renewal date</label><input id="ep-ren" className="input" type="date" value={e.renewalDate} onChange={(x) => setE({ ...e, renewalDate: x.target.value })} /></div>
+          <div className="field"><label htmlFor="ep-status">Status</label><select id="ep-status" className="input" value={e.status} onChange={(x) => setE({ ...e, status: x.target.value })}><option value="active">Active</option><option value="cancelled">Cancelled</option><option value="lapsed">Lapsed</option></select></div>
+        </div>
+      ) : adding ? (
         <div className="form-grid">
           <div className="field"><label htmlFor="ap-carrier">Carrier</label><select id="ap-carrier" className="input" value={f.carrier} onChange={(e) => setF({ ...f, carrier: e.target.value })}>{(lookups.data?.carriers ?? []).map((x) => <option key={x}>{x}</option>)}</select></div>
           <div className="field"><label htmlFor="ap-line">Line</label><select id="ap-line" className="input" value={f.line} onChange={(e) => setF({ ...f, line: e.target.value })}>{LINES.map((x) => <option key={x}>{x}</option>)}</select></div>
@@ -124,8 +144,8 @@ function CustomerModal({ id, onClose }: { id: string; onClose: () => void }) {
           <div className="field"><label htmlFor="ap-eff">Effective date</label><input id="ap-eff" className="input" type="date" value={f.effectiveDate} onChange={(e) => setF({ ...f, effectiveDate: e.target.value })} /></div>
         </div>
       ) : (
-        <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Policy #</th><th>Carrier</th><th>Line</th><th className="r">Premium</th><th>Renewal</th></tr></thead><tbody>
-          {c.policies.map((p) => <tr key={p.id}><td className="mono">{p.policyNumber}</td><td>{p.carrier}</td><td>{p.line}</td><td className="r num">{money(p.premium)}</td><td>{fdateY(p.renewalDate)}</td></tr>)}
+        <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Policy #</th><th>Carrier</th><th>Line</th><th className="r">Premium</th><th>Renewal</th><th></th></tr></thead><tbody>
+          {c.policies.map((p) => <tr key={p.id}><td className="mono">{p.policyNumber}</td><td>{p.carrier}</td><td>{p.line}{(p as Policy & { status?: string }).status && (p as Policy & { status?: string }).status !== 'active' ? <small className="muted" style={{ display: 'block', textTransform: 'capitalize' }}>{(p as Policy & { status?: string }).status}</small> : null}</td><td className="r num">{money(p.premium)}</td><td>{fdateY(p.renewalDate)}</td><td className="r"><button className="btn sm" onClick={() => startEdit(p)}><Icon name="edit" className="sm" />Edit</button></td></tr>)}
         </tbody></table>{!c.policies.length && <Empty>No policies yet.</Empty>}</div>
       )}
       {c.history && c.leadId && <div className="owner-note"><Icon name="file" className="sm" /><span>History carried over from the lead: {c.history.calls} calls, {c.history.messages} messages, {c.history.notes} notes.</span><button className="btn sm" onClick={() => { onClose(); openLead(c.leadId!); }}>View</button></div>}

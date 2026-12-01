@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { db } from '../db/client.js';
 import { agencies, calls, customers, leads, leadSources, policies, sales, users } from '../db/schema.js';
 import { LINES, lineType, NOT_REACHED } from '../domain.js';
-import { ah, notFound } from '../lib/http.js';
+import { ah, badRequest, notFound } from '../lib/http.js';
 import { requireAdmin, type AuthedRequest } from '../middleware/auth.js';
 import { getSettings } from '../services/rules.js';
 import { insertReturning } from '../db/helpers.js';
@@ -66,6 +66,31 @@ bookRouter.post('/customers/:id/policies', ah<AuthedRequest>(async (req, res) =>
     return p;
   });
   res.status(201).json(p);
+}));
+
+/** Edits a policy. Carrier, line and premium changes also update its sale in the ledger. */
+bookRouter.patch('/policies/:id', ah<AuthedRequest>(async (req, res) => {
+  const b = z.object({
+    carrier: z.string().min(1).max(80).optional(), line: z.enum(LINES).optional(), premium: z.number().positive().optional(),
+    policyNumber: z.string().min(1).max(60).optional(), effectiveDate: z.string().date().optional(), renewalDate: z.string().date().optional(),
+    status: z.enum(['active', 'cancelled', 'lapsed']).optional(),
+  }).parse(req.body);
+  const [row] = await db.select({ p: policies }).from(policies).innerJoin(customers, eq(policies.customerId, customers.id))
+    .where(and(eq(policies.id, String(req.params.id)), custScope(req))).limit(1);
+  if (!row) throw notFound('Policy not found');
+  const day = (d: string) => new Date(`${d}T12:00:00`);
+  const set: Partial<typeof policies.$inferInsert> = {
+    ...(b.carrier ? { carrier: b.carrier } : {}), ...(b.line ? { line: b.line } : {}), ...(b.premium ? { premium: b.premium } : {}),
+    ...(b.policyNumber ? { policyNumber: b.policyNumber } : {}), ...(b.status ? { status: b.status } : {}),
+    ...(b.effectiveDate ? { effectiveDate: day(b.effectiveDate) } : {}), ...(b.renewalDate ? { renewalDate: day(b.renewalDate) } : {}),
+  };
+  if (!Object.keys(set).length) throw badRequest('Nothing to change');
+  await db.transaction(async (tx) => {
+    await tx.update(policies).set(set).where(eq(policies.id, row.p.id));
+    const saleSet = { ...(b.carrier ? { carrier: b.carrier } : {}), ...(b.line ? { line: b.line } : {}), ...(b.premium ? { premium: b.premium } : {}) };
+    if (Object.keys(saleSet).length) await tx.update(sales).set(saleSet).where(eq(sales.policyId, row.p.id));
+  });
+  res.json(await db.query.policies.findFirst({ where: eq(policies.id, row.p.id) }));
 }));
 
 bookRouter.get('/policies', ah<AuthedRequest>(async (req, res) => {
