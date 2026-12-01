@@ -128,6 +128,7 @@ export function Dialer() {
             )}
           </section>
           {isAdmin && <LiveCalls />}
+          <MissedCalls onCall={(n) => void dial(n)} />
           <Voicemails onCall={(n) => void dial(n)} />
           <section className="panel"><div className="panel-h"><h3>Call schedule</h3></div><div className="panel-b">
             <div className="kv"><div><span>Day 1 attempts</span><b className="num">{st?.attemptsDay1 ?? '—'}</b></div><div><span>Then per day</span><b className="num">{st?.attemptsPerDay ?? '—'}</b></div><div><span>Max attempts before Recycled</span><b className="num">{st?.maxAttempts ?? '—'}</b></div><div><span>Retry gap</span><b className="num">{st ? `${st.retryHours}h` : '—'}</b></div></div>
@@ -193,6 +194,34 @@ function ScriptPanel({ lead, first, scripts }: { lead: Lead | null; first: boole
         </>}
       </div>}
     </div>
+  );
+}
+
+type MissedCall = { id: string; fromNumber: string; leadId: string | null; leadName: string | null; userName: string | null; reason: string | null; at: string; calledBack: boolean };
+
+/** Incoming calls nobody answered (last 30 days), with a Call back button. */
+function MissedCalls({ onCall }: { onCall: (n: string) => void }) {
+  const [all, setAll] = useState(false);
+  const q = useQuery({ queryKey: ['missed-calls'], queryFn: () => api<MissedCall[]>('/calls/missed'), refetchInterval: 60_000 });
+  const list = q.data ?? [];
+  const open = list.filter((m) => !m.calledBack).length;
+  const shown = all ? list : list.slice(0, 6);
+  return (
+    <section className="panel">
+      <div className="panel-h"><h3>Missed calls</h3>{open > 0 && <span className="tag">{open} not called back</span>}</div>
+      {q.isLoading ? <div className="panel-b"><small className="muted">Loading…</small></div>
+        : !list.length ? <div className="panel-b"><small className="muted">No missed calls in the last 30 days.</small></div>
+        : <>
+          <div className="list">{shown.map((m) => (
+            <div className={`li ${m.calledBack ? '' : 'unread'}`} key={m.id}>
+              <div className="grow"><b>{m.leadName ?? pretty(m.fromNumber)}</b>
+                <small>{ago(m.at)}{m.leadName ? ` · ${pretty(m.fromNumber)}` : ''}{m.userName ? ` · for ${m.userName}` : ''} · {m.calledBack ? 'Called back' : 'Not called back yet'}</small></div>
+              <button className="icon-btn call sm" onClick={() => onCall(m.fromNumber)} aria-label={`Call back ${m.leadName ?? m.fromNumber}`} title="Call back"><Icon name="phone" className="sm" /></button>
+            </div>
+          ))}</div>
+          {list.length > 6 && <div className="panel-b"><button className="btn sm ghost" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${list.length}`}</button></div>}
+        </>}
+    </section>
   );
 }
 
