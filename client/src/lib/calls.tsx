@@ -16,6 +16,7 @@ import { useAuth } from './auth';
 import { BAD, fullName, type BadReason, type CallResult, type Lead, type Stage } from './domain';
 import { useLiveEvent } from './live';
 import { useToast } from './toast';
+import { usePublicSettings } from './hooks';
 
 export type CallState = 'ringing' | 'connected' | 'ended' | 'manual';
 export type Transfer = { mode: 'warm' | 'blind'; label: string; state: 'ringing' | 'joined' | 'handoff' | 'failed' } | null;
@@ -51,6 +52,8 @@ type Ctx = {
   muted: boolean;
   note: string; setNote: (v: string) => void;
   auto: boolean; setAuto: (v: boolean) => void;
+  /** Power dialer: seconds until the next call is dialed (null when not counting down). */
+  nextIn: number | null; callNextNow: () => void;
   queue: QueueItem[];
   incoming: Incoming | null;
   monitor: Monitor | null;
@@ -123,6 +126,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [note, setNote] = useState('');
   const [auto, setAuto] = useState(false);
   const autoRef = useRef(auto); autoRef.current = auto;
+  const [skipTick, setSkipTick] = useState(0);
   const [incoming, setIncoming] = useState<Incoming | null>(null);
   const [monitor, setMonitor] = useState<Monitor | null>(null);
   const [won, setWon] = useState<Lead | null>(null);
@@ -452,16 +456,27 @@ export function CallProvider({ children }: { children: ReactNode }) {
   }, [toast]);
 
   /* ---- power dialer: when a call is logged, start the next lead ---- */
+  // Waits the agency's set gap (default 20 s) between calls, with a visible countdown the agent can skip.
+  const pub = usePublicSettings();
+  const [nextIn, setNextIn] = useState<number | null>(null);
+  const firstRef = useRef(true);
+  useEffect(() => { if (!auto) { setNextIn(null); firstRef.current = true; } }, [auto]);
   useEffect(() => {
-    if (!auto || active || busy || !queueQ.data) return;
+    if (!auto || active || busy || !queueQ.data) { setNextIn(null); return; }
     const next = queue[0];
-    if (!next) { setAuto(false); toast('Queue is empty. Unreached numbers return next shift.'); return; }
-    const t = setTimeout(() => { if (autoRef.current && !activeRef.current) void callLead(next.lead); }, 900);
-    return () => clearTimeout(t);
-  }, [auto, active, busy, queueQ.data]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!next) { setAuto(false); setNextIn(null); toast('Queue is empty. Unreached numbers return next shift.'); return; }
+    // The first call after switching the power dialer on goes straight away; later ones wait the set gap.
+    let left = firstRef.current ? 0 : Math.max(0, Math.round(pub.data?.dialerDelaySec ?? 20));
+    firstRef.current = false;
+    const go = () => { setNextIn(null); if (autoRef.current && !activeRef.current) void callLead(next.lead); };
+    if (left <= 0) { const t = setTimeout(go, 600); return () => clearTimeout(t); }
+    setNextIn(left);
+    const t = setInterval(() => { left -= 1; if (left <= 0) { clearInterval(t); go(); } else setNextIn(left); }, 1000);
+    return () => clearInterval(t);
+  }, [auto, active, busy, queueQ.data, skipTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const value: Ctx = {
-    voiceReady, phone, reloadPhone, active, muted, note, setNote, auto, setAuto, queue, incoming, monitor, won, clearWon: () => setWon(null), busy, elapsed,
+    voiceReady, phone, reloadPhone, active, muted, note, setNote, auto, setAuto, nextIn, callNextNow: () => { firstRef.current = true; setSkipTick((x) => x + 1); }, queue, incoming, monitor, won, clearWon: () => setWon(null), busy, elapsed,
     callLead, callNumber, redial, answer, decline, hangUp, toggleMute, sendDigits, logResult, attachLead, dismiss, endManual,
     transfer, completeTransfer, cancelTransfer, listen, stopListening,
   };

@@ -192,6 +192,6 @@ workRouter.get('/templates', ah<AuthedRequest>(async (req, res) => {
 /** Settings the calendar and dialer need (non-sensitive subset visible to agents). */
 workRouter.get('/settings/public', ah<AuthedRequest>(async (req, res) => {
   const st = await getSettings(req.user.agencyId);
-  res.json({ attemptsDay1: st.attemptsDay1, attemptsPerDay: st.attemptsPerDay, maxAttempts: st.maxAttempts, retryHours: st.retryHours, reminderMinutes: st.reminderMinutes, customFields: st.customFields, teamTargetVisible: st.teamTargetVisible, agentTargetsVisible: st.agentTargetsVisible, targetStartDay: st.targetStartDay, businessOpen: st.businessOpen, businessClose: st.businessClose, businessDays: st.businessDays, callScripts: st.callScripts, carriers: st.carriers.length ? st.carriers : [...CARRIERS] });
+  res.json({ dialerDelaySec: st.dialerDelaySec ?? 20, attemptsDay1: st.attemptsDay1, attemptsPerDay: st.attemptsPerDay, maxAttempts: st.maxAttempts, retryHours: st.retryHours, reminderMinutes: st.reminderMinutes, customFields: st.customFields, teamTargetVisible: st.teamTargetVisible, agentTargetsVisible: st.agentTargetsVisible, targetStartDay: st.targetStartDay, businessOpen: st.businessOpen, businessClose: st.businessClose, businessDays: st.businessDays, callScripts: st.callScripts, carriers: st.carriers.length ? st.carriers : [...CARRIERS] });
 }));
 

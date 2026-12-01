@@ -65,6 +65,8 @@ export type AgencySettings = {
   attemptsPerDay: number;
   maxAttempts: number;
   retryHours: number;
+  /** Power dialer: seconds to wait after a call is logged before dialing the next lead. */
+  dialerDelaySec: number;
   requoteMonths: number;
   autoRequote: boolean;
   autoRecycle: boolean;
@@ -120,6 +122,7 @@ export const DEFAULT_SETTINGS: AgencySettings = {
   attemptsPerDay: 1,
   maxAttempts: 8,
   retryHours: 2,
+  dialerDelaySec: 20,
   requoteMonths: 5,
   autoRequote: true,
   autoRecycle: true,
