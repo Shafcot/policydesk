@@ -9,7 +9,7 @@ export function leadScope(u: User): SQL {
   return u.role === 'admin' ? agency : and(agency, eq(leads.agentId, u.id))!;
 }
 
-/** Row filter for browsing leads: everyone in the agency can see every lead (working a lead still needs ownership). */
+/** Row filter for browsing leads: everyone in the agency can see every lead. */
 export function viewScope(u: User): SQL {
   return eq(leads.agencyId, u.agencyId);
 }
@@ -21,16 +21,13 @@ export async function getViewableLead(u: User, id: string): Promise<Lead> {
   return lead;
 }
 
-/** Loads a lead the user may work on (agents: their own). 404 if it isn't in the agency, 403 if it's another agent's. */
+/** Loads a lead the user may work on: anyone in the agency can call, text, update and assign any lead. */
 export async function getVisibleLead(u: User, id: string): Promise<Lead> {
-  const lead = await getViewableLead(u, id);
-  if (u.role !== 'admin' && lead.agentId !== u.id) throw forbidden('This lead is assigned to another agent');
-  return lead;
+  return getViewableLead(u, id);
 }
 
-/** SOW 6: other agents cannot call a lead someone else owns; nobody can call a lead locked by a live call. */
+/** Anyone in the agency can call any lead, except one locked by someone else's live call or marked Do Not Call. */
 export function assertCanCall(u: User, lead: Lead) {
-  if (u.role !== 'admin' && lead.agentId !== u.id) throw forbidden('Only the lead owner can call this lead');
   if (lead.lockedById && lead.lockedById !== u.id) throw forbidden('Another user is on a call with this lead');
   if (lead.phone.replace(/\D/g, '').length < 7) throw badRequest('This lead has no phone number yet. Add one to call.');
   if (lead.badReason === 'dnc' || lead.badReason === 'dns') throw forbidden(`This lead is marked ${lead.badReason === 'dnc' ? 'Do Not Call' : 'Do Not Solicit'}. Calling is blocked.`);

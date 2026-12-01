@@ -61,7 +61,7 @@ export function Leads() {
   const totalN = total.data?.total;
   const overall = useQuery({ queryKey: ['leads', 'count', 'all'], queryFn: () => api<{ total: number }>('/leads/count') });
   const overallTxt = overall.data ? ` ${overall.data.total.toLocaleString()} ${overall.data.total === 1 ? 'lead' : 'leads'} in total.` : '';
-  const intakeCount = useQuery({ queryKey: ['leads', 'intake-count'], queryFn: () => api<Lead[]>('/leads?intake=true'), enabled: isAdmin });
+  const intakeCount = useQuery({ queryKey: ['leads', 'intake-count'], queryFn: () => api<Lead[]>('/leads?intake=true') });
 
   const done = (msg: string) => { setSel(new Set()); qc.invalidateQueries({ queryKey: ['leads'] }); qc.invalidateQueries({ queryKey: ['dashboard'] }); toast(msg); };
   const onErr = (e: unknown) => toast(e instanceof ApiError ? e.message : 'Something went wrong', 'alert');
@@ -79,11 +79,11 @@ export function Leads() {
 
   return (
     <>
-      <PageHead title="Leads" sub={(isAdmin ? 'Every lead in the agency. New leads land in intake, tagged by source, then auto-assign.' : 'Every lead in the agency. You can call and message the leads assigned to you.') + overallTxt}
+      <PageHead title="Leads" sub={(isAdmin ? 'Every lead in the agency. New leads land in intake, tagged by source, then auto-assign.' : 'Every lead in the agency. You can call, text and assign any of them.') + overallTxt}
         actions={<>{isAdmin && <button className="btn" onClick={() => setImporting(true)}><Icon name="upload" className="sm" />Import</button>}<button className="btn" onClick={() => exportCsv(rows, names)}><Icon name="download" className="sm" />Export</button><button className="btn primary" onClick={() => setNewLead(true)}><Icon name="plus" className="sm" />New lead</button></>} />
       <div className="tabs" style={{ marginBottom: 14 }}>
         <button className={tab === 'all' ? 'on' : ''} onClick={() => setTab('all')}>All leads</button>
-        <button className={tab === 'intake' ? 'on' : ''} onClick={() => setTab('intake')}>Lead intake {isAdmin && <span className="badge">{(intakeCount.data ?? []).filter((l) => !l.agentId).length}</span>}</button>
+        <button className={tab === 'intake' ? 'on' : ''} onClick={() => setTab('intake')}>Lead intake {<span className="badge">{(intakeCount.data ?? []).filter((l) => !l.agentId).length}</span>}</button>
       </div>
       <div className="filters" style={{ marginBottom: 12 }}>
         <input className="input grow" placeholder="Search name, phone, email" value={f.q} onChange={set('q')} aria-label="Search leads" />
@@ -122,8 +122,8 @@ export function Leads() {
                 <td><StagePill stage={l.stage} /></td>
                 <td><span className="tag">{l.source}</span></td>
                 <td>{l.line}<small className="muted" style={{ display: 'block' }}>{l.type === 'commercial' ? 'Commercial' : 'Personal'}</small></td>
-                <td onClick={(e) => tab === 'intake' && isAdmin && e.stopPropagation()}>
-                  {tab === 'intake' && isAdmin
+                <td onClick={(e) => tab === 'intake' && e.stopPropagation()}>
+                  {tab === 'intake'
                     ? <select className="input" style={{ padding: '4px 6px', width: 'auto' }} value={l.agentId ?? ''} onChange={(e) => assignOne.mutate({ id: l.id, agentId: e.target.value || null })} aria-label="Assign">
                       <option value="">Unassigned</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
                     : l.agentId ? <div className="who"><Avatar name={names.get(l.agentId) ?? '?'} color={colorFor(l.agentId)} size="sm" /><span>{(names.get(l.agentId) ?? '').split(' ')[0]}</span></div>

@@ -17,20 +17,24 @@ describe('permissions', () => {
     expect(own.body.every((l: { agentId: string }) => l.agentId === maya)).toBe(true);
   });
 
-  it("lets an agent open another agent's lead but not change it", async () => {
+  it("lets any agent call, text, update and assign another agent's lead", async () => {
     const daniel = await userId(DANIEL);
-    const other = await db.query.leads.findFirst({ where: eq(leads.agentId, daniel) });
-    const maya = await as(MAYA);
-    expect((await maya.get(`/api/leads/${other!.id}`)).status).toBe(200);
-    expect((await maya.patch(`/api/leads/${other!.id}`, { stage: 'attempted' })).status).toBe(403);
-    expect((await maya.post(`/api/leads/${other!.id}/messages`, { channel: 'sms', body: 'hi' })).status).toBe(403);
+    const maya = await userId(MAYA);
+    const other = await db.query.leads.findFirst({ where: and(eq(leads.agentId, daniel), ne(leads.phone, '')) });
+    const m = await as(MAYA);
+    expect((await m.get(`/api/leads/${other!.id}`)).status).toBe(200);
+    expect((await m.post(`/api/leads/${other!.id}/calls`, { result: 'no_answer', durationSec: 10 })).status).toBe(201);
+    expect((await m.post(`/api/leads/${other!.id}/messages`, { channel: 'sms', body: 'hi' })).status).toBe(201);
+    const r = await m.patch(`/api/leads/${other!.id}`, { agentId: maya });
+    expect(r.status).toBe(200);
+    expect((await db.query.leads.findFirst({ where: eq(leads.id, other!.id) }))?.agentId).toBe(maya);
+    await db.update(leads).set({ agentId: daniel }).where(eq(leads.id, other!.id));
   });
 
-  it("won't let an agent log a call on someone else's lead", async () => {
-    const maya = await userId(MAYA);
-    const other = await db.query.leads.findFirst({ where: and(ne(leads.agentId, maya)) });
-    const r = await (await as(MAYA)).post(`/api/leads/${other!.id}/calls`, { result: 'no_answer', durationSec: 10 });
-    expect([403, 404]).toContain(r.status);
+  it('still keeps deleting leads, imports and bulk changes for the Super Admin', async () => {
+    const m = await as(MAYA);
+    expect((await m.post('/api/leads/delete', { ids: [] })).status).toBe(403);
+    expect((await m.post('/api/leads/bulk', { ids: [], action: 'assign' })).status).toBe(403);
   });
 
   it('keeps admin routes away from agents', async () => {

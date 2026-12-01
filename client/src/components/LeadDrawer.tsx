@@ -61,7 +61,6 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
   if (isLoading) return <div className="drawer-b"><p className="muted">Loading lead…</p></div>;
   if (error || !l) return <div className="drawer-b"><p>{error instanceof ApiError ? error.message : 'Could not load this lead.'}</p><button className="btn" onClick={onClose}>Close</button></div>;
 
-  const canCall = isAdmin || l.agentId === me.id;
   const flags = [!l.email && 'Missing email'].filter(Boolean) as string[];
   const sms = l.messages.filter((m) => m.channel === 'sms');
   const emails = l.messages.filter((m) => m.channel === 'email');
@@ -84,7 +83,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
             : <span>Owned by <b>{l.agentName ?? 'nobody yet'}</b> · last contact {ago(l.lastContactAt)}{l.lastCallByName ? ` by ${l.lastCallByName}` : ''}. Only the owner can call this lead.</span>}
         </div>
         <div className="row">
-          <button className="btn primary" disabled={!canCall || !l.phone || !!l.lockedByName || isBlockingBad(l.badReason) || (!!calls.active && calls.active.state !== 'ended')} onClick={() => void calls.callLead(l)}><Icon name="phone" className="sm" />Call {l.phone}</button>
+          <button className="btn primary" disabled={!l.phone || !!l.lockedByName || isBlockingBad(l.badReason) || (!!calls.active && calls.active.state !== 'ended')} onClick={() => void calls.callLead(l)}><Icon name="phone" className="sm" />Call {l.phone}</button>
           <button className="btn" onClick={() => setTab('sms')}><Icon name="msg" className="sm" />SMS</button>
           <button className="btn" onClick={() => setTab('email')}><Icon name="mail" className="sm" />Email</button>
           <button className="btn" onClick={() => setBook(true)}><Icon name="calendar" className="sm" />Book</button>
@@ -99,7 +98,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
         {l.optOut && !isBlockingBad(l.badReason) && <div className="optout"><Icon name="alert" className="sm" />Opted out (replied STOP). Removed from all SMS, email and automations.</div>}
         {l.aiStatus && !l.optOut && <div className="owner-note ai-note"><Icon name="bot" className="sm" />
           <span>{{ active: `The AI is texting ${l.firstName} (${l.aiTurns} ${l.aiTurns === 1 ? 'reply' : 'replies'}) and will try to book a call.`, booked: 'The AI booked a call with this lead.', handoff: 'The AI handed this conversation to the agent.', stopped: 'AI replies are off for this lead.' }[l.aiStatus]}</span>
-          {canCall && (l.aiStatus === 'active'
+          {(l.aiStatus === 'active'
             ? <button className="btn sm" onClick={() => patch.mutate({ aiStatus: 'stopped' })}>Take over</button>
             : <button className="btn sm ghost" onClick={() => patch.mutate({ aiStatus: null })}>Let the AI reply again</button>)}
         </div>}
@@ -108,12 +107,12 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
         <section className="panel"><div className="panel-h"><h3>Log call result</h3><small className="muted">Updates the stage automatically</small></div>
           <div className="panel-b"><div className="result-grid six">
             {MAIN_RESULTS.map((r) => (
-              <button key={r.k} className="result-btn" style={{ ['--c' as string]: `var(${r.c})` }} disabled={!canCall || logCall.isPending} onClick={() => logCall.mutate(r.k)}>{r.n}</button>
+              <button key={r.k} className="result-btn" style={{ ['--c' as string]: `var(${r.c})` }} disabled={logCall.isPending} onClick={() => logCall.mutate(r.k)}>{r.n}</button>
             ))}
           </div>
-          <div className="row" style={{ marginTop: 6, gap: 6 }}><small className="muted">Quote stage:</small>{QUOTE_RESULTS.map((r) => <button key={r.k} className="btn sm ghost" disabled={!canCall || logCall.isPending} onClick={() => logCall.mutate(r.k)}>{r.n}</button>)}</div>
+          <div className="row" style={{ marginTop: 6, gap: 6 }}><small className="muted">Quote stage:</small>{QUOTE_RESULTS.map((r) => <button key={r.k} className="btn sm ghost" disabled={logCall.isPending} onClick={() => logCall.mutate(r.k)}>{r.n}</button>)}</div>
           <div className="row bad-row" style={{ marginTop: 6, gap: 6 }}><small className="muted">Bad lead:</small>{BAD_REASONS.map((r) => (
-            <button key={r.k} className={`btn sm ghost ${l.badReason === r.k ? 'on' : ''}`} title={r.hint} disabled={!canCall || patch.isPending || (!!l.badReason && !isAdmin)}
+            <button key={r.k} className={`btn sm ghost ${l.badReason === r.k ? 'on' : ''}`} title={r.hint} disabled={patch.isPending || (!!l.badReason && !isAdmin)}
               onClick={() => { if (l.badReason !== r.k && (!isBlockingBad(r.k) || window.confirm(`Mark ${fullName(l)} as ${r.n}? Calls, texts and emails to this lead will be blocked.`))) patch.mutate({ badReason: r.k }, { onSuccess: () => toast(`Marked as ${r.n}`) }); }}>{r.n}</button>
           ))}</div>
           </div></section>
@@ -124,12 +123,13 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
               {STAGES.map((s) => <option key={s.k} value={s.k}>{s.n}</option>)}
             </select></div>
           <div><span>Agent</span>
-            {isAdmin
-              ? <select className="input" value={l.agentId ?? ''} onChange={(e) => patch.mutate({ agentId: e.target.value || null })}>
+            <div className="row" style={{ gap: 6 }}>
+              <select className="input" value={l.agentId ?? ''} onChange={(e) => patch.mutate({ agentId: e.target.value || null })} aria-label="Assigned agent">
                 <option value="">Unassigned</option>
                 {(team.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}{u.role === 'admin' ? ' (Super Admin)' : ''}</option>)}
               </select>
-              : <b>{l.agentName}</b>}</div>
+              {l.agentId !== me.id && <button className="btn sm" disabled={patch.isPending} onClick={() => patch.mutate({ agentId: me.id })}>Assign to me</button>}
+            </div></div>
           <div><span>Phone</span><b>{l.phone}</b></div>
           <div><span>Email</span><b>{l.email || <span style={{ color: 'var(--warn)' }}>Missing</span>}</b></div>
           <div><span>Source</span><b>{l.source}</b></div>

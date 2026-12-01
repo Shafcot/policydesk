@@ -151,7 +151,6 @@ const Patch = z.object({
 leadsRouter.patch('/:id', ah<AuthedRequest>(async (req, res) => {
   const lead = await getVisibleLead(req.user, String(req.params.id));
   const body = Patch.parse(req.body);
-  if (body.agentId !== undefined && req.user.role !== 'admin') throw forbidden('Only the Super Admin can reassign leads');
   if (body.stage === 'won') throw badRequest('Use “Mark won” to create the customer and policy');
   await db.transaction(async (tx) => {
     const set: Partial<typeof leads.$inferInsert> = { updatedAt: new Date() };

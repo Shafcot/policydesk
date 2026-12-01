@@ -159,7 +159,6 @@ workRouter.post('/messages/direct', ah<AuthedRequest>(async (req, res) => {
   const pool = await db.select().from(leads).where(and(eq(leads.agencyId, req.user.agencyId),
     phone ? sql`${leads.phone} like ${`%${digits(phone).slice(-4)}`}` : eq(leads.email, email!)));
   let lead = pool.find((l) => (phone ? digits(l.phone) === digits(phone) : (l.email ?? '').toLowerCase() === email));
-  if (lead && req.user.role !== 'admin' && lead.agentId !== req.user.id) throw forbidden('This person is already a lead owned by another agent');
   if (!lead) {
     const name = [b.firstName, b.lastName].filter(Boolean).join(' ');
     [lead] = await insertReturning(db, leads, {
@@ -180,7 +179,6 @@ workRouter.post('/leads/:id/messages', ah<AuthedRequest>(async (req, res) => {
   const lead = await getVisibleLead(req.user, String(req.params.id));
   const body = z.object({ channel: z.enum(['sms', 'email']), subject: z.string().max(240).optional(), body: z.string().min(1).max(5000) }).parse(req.body);
   if (lead.optOut) throw badRequest('This lead opted out. Messages are blocked.');
-  if (req.user.role !== 'admin' && lead.agentId !== req.user.id) throw forbidden('Only the lead owner can message this lead');
   if (body.channel === 'email' && !lead.email) throw badRequest('This lead has no email address');
   const m = await queueMessage(db, { kind: 'lead', id: lead.id }, { channel: body.channel, subject: body.subject, body: body.body, userId: req.user.id });
   if (!m) throw badRequest('This lead cannot receive that message');
