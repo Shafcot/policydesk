@@ -46,3 +46,13 @@ describe('deleting one message or call', () => {
     expect(await db.query.messages.findFirst({ where: eq(messages.id, good.id) })).toBeDefined();
   });
 });
+
+describe('target months', () => {
+  it('lists the ledger months as target months and filters sales by them', async () => {
+    const admin = await as(ADMIN);
+    const months = (await admin.get('/api/sales/months')).body as { key: string; label: string }[];
+    expect(months).toHaveLength(12);
+    const r = await admin.get(`/api/sales?month=${months[0].key}`);
+    expect(r.status).toBe(200);
+  });
+});

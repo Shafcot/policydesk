@@ -110,10 +110,21 @@ bookRouter.post('/customers/import', requireAdmin, ah<AuthedRequest>(async (req,
 
 /* ---------- sales ledger ---------- */
 
+/** The last 12 target months for the ledger's month filter (e.g. "Nov 20 – Dec 19"). */
+bookRouter.get('/sales/months', ah<AuthedRequest>(async (req, res) => {
+  const st = await getSettings(req.user.agencyId);
+  res.json(Array.from({ length: 12 }, (_, i) => { const p = targetPeriod(st, new Date(), -i); return { key: p.key, label: p.label }; }));
+}));
+
 bookRouter.get('/sales', ah<AuthedRequest>(async (req, res) => {
   const q = z.object({ month: z.string().regex(/^\d{4}-\d{2}$/).optional(), agent: z.string().uuid().optional() }).parse(req.query);
   const where = [saleScope(req)];
-  if (q.month) { const [y, m] = q.month.split('-').map(Number); where.push(gte(sales.soldAt, new Date(y, m - 1, 1)), lt(sales.soldAt, new Date(y, m, 1))); }
+  if (q.month) {
+    // `month` is a target month's key (the month it starts in); the agency's target months can start on any day.
+    const st = await getSettings(req.user.agencyId);
+    const p = Array.from({ length: 36 }, (_, i) => targetPeriod(st, new Date(), -i)).find((x) => x.key === q.month);
+    if (p) where.push(gte(sales.soldAt, p.start), lt(sales.soldAt, p.end));
+  }
   if (q.agent && req.user.role === 'admin') where.push(eq(sales.agentId, q.agent));
   const rows = await db.select({ s: sales, customerName: customers.name, policyNumber: policies.policyNumber, agentName: users.name })
     .from(sales).innerJoin(customers, eq(sales.customerId, customers.id)).innerJoin(policies, eq(sales.policyId, policies.id)).leftJoin(users, eq(sales.agentId, users.id))
