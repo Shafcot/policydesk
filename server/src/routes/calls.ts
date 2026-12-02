@@ -26,6 +26,19 @@ callsRouter.get('/calls/live', ah<AuthedRequest>(async (req, res) => {
   })) });
 }));
 
+/** The state of the caller's own call, looked up by its live-call id or the browser leg's CallSid. The call screen
+ *  asks this every second or two while a call is going, so it stays right even if a live update is missed. */
+callsRouter.get('/calls/live/state', ah<AuthedRequest>(async (req, res) => {
+  const q = z.object({ id: z.string().uuid().optional(), sid: z.string().max(64).optional() }).refine((x) => x.id || x.sid).parse(req.query);
+  const c = await db.query.liveCalls.findFirst({ where: and(eq(liveCalls.agencyId, req.user.agencyId), q.id ? eq(liveCalls.id, q.id) : eq(liveCalls.agentCallSid, q.sid!)) });
+  if (!c) return res.json(null);
+  const handedOff = c.agentId !== req.user.id; // a transfer moved the call to someone else
+  res.json({
+    id: c.id, status: c.status, answeredAt: c.answeredAt, endReason: c.endReason, handedOff,
+    agentCallSid: c.agentCallSid, transfer: c.transfer ? { mode: c.transfer.mode, label: c.transfer.label, state: c.transfer.state } : null,
+  });
+}));
+
 const mine = async (req: AuthedRequest, id: string) => {
   const c = await db.query.liveCalls.findFirst({ where: and(eq(liveCalls.id, id), eq(liveCalls.agencyId, req.user.agencyId)) });
   if (!c || c.status === 'ended') throw notFound('This call has ended');

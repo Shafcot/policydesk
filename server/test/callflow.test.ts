@@ -106,6 +106,22 @@ describe('listen in and whisper', () => {
   });
 });
 
+describe('call state for the call screen', () => {
+  it('reports ringing, then answered, for the agent’s own call by its CallSid', async () => {
+    const { id, agentSid, customerSid, lead } = await outbound();
+    const m = await as(MAYA);
+    const before = (await m.get(`/api/calls/live/state?sid=${agentSid}`)).body;
+    expect(before).toMatchObject({ id, handedOff: false });
+    await hook(`customer-status?id=${id}`, { CallStatus: 'in-progress', CallSid: customerSid });
+    const after = (await m.get(`/api/calls/live/state?id=${id}`)).body;
+    expect(after.status).toBe('active');
+    expect(after.answeredAt).toBeTruthy();
+    await hook(`customer-status?id=${id}`, { CallStatus: 'completed', CallSid: customerSid });
+    expect((await m.get(`/api/calls/live/state?id=${id}`)).body.status).toBe('ended');
+    await db.update(leads).set({ lockedById: null }).where(eq(leads.id, lead.id));
+  });
+});
+
 describe('transfers', () => {
   it('warm: rings the other agent, 3-way, then hands the call and the lead over', async () => {
     const { id, agentSid, lead, customerSid } = await outbound();
