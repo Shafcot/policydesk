@@ -347,7 +347,7 @@ export const liveCalls = mysqlTable('live_calls', {
   leadId: uuid('lead_id').references(() => leads.id, { onDelete: 'set null' }),
   conferenceSid: varchar('conference_sid', { length: 64 }),
   /** Transfer in progress: target leg, mode and label. */
-  transfer: json('transfer').$type<{ mode: 'warm' | 'blind'; callSid?: string; userId?: string | null; number?: string | null; label: string; state: 'ringing' | 'joined' | 'handoff' | 'failed' } | null>(),
+  transfer: json('transfer').$type<{ mode: 'warm' | 'blind' | 'add'; callSid?: string; userId?: string | null; number?: string | null; label: string; state: 'ringing' | 'joined' | 'handoff' | 'failed' } | null>(),
   answeredAt: ts('answered_at'),
   endedAt: ts('ended_at'),
   endReason: varchar('end_reason', { length: 40 }),

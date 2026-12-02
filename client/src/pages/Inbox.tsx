@@ -75,7 +75,7 @@ function Thread({ leadId, filter }: { leadId: string; filter: Filter }) {
         {msgs.map((m) => (
           <div key={m.id} className={`bubble ${m.direction} ${m.channel === 'email' ? 'email' : ''}`}>
             {m.channel === 'email' && <span className="subj">✉ {m.subject}</span>}{m.body}
-            <small>{m.channel.toUpperCase()} · {fdt(m.createdAt)}{m.automated ? ' · automation' : ''}{m.status === 'queued' ? ' · queued' : ''} · <DeleteEntry path={`/messages/${m.id}`} what="message" leadId={leadId} /></small>
+            <small>{m.channel.toUpperCase()} · {fdt(m.createdAt)}{m.automated ? ' · automation' : ''}{m.status === 'queued' ? ' · queued' : ''}<DeleteEntry sep path={`/messages/${m.id}`} what="message" leadId={leadId} /></small>
           </div>
         ))}
       </div></div>

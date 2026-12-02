@@ -8,7 +8,7 @@ import { agencies, customers, leads, leadSources, messages, teamEmails, template
 import { BAD_REASONS, DEFAULT_SETTINGS, LINES } from '../domain.js';
 import { toE164 } from '../integrations/phone.js';
 import { env } from '../config.js';
-import { ah, badRequest, notFound } from '../lib/http.js';
+import { ah, badRequest, forbidden, notFound } from '../lib/http.js';
 import { requireAdmin, type AuthedRequest } from '../middleware/auth.js';
 import { getSettings, notify } from '../services/rules.js';
 import { issueReset, publicUser } from './auth.js';
@@ -18,13 +18,12 @@ import { disconnect as rcDisconnect } from '../integrations/ringcentral.js';
 import { sendTeamEmail } from '../services/mailer.js';
 
 export const adminRouter = Router();
-adminRouter.use(requireAdmin);
 
 const Hours = z.string().regex(/^\d\d:\d\d$/);
 const Days = z.array(z.enum(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']));
 
 /** Creates the user with an invite token. Emailing the link is wired in Milestone 3 (SendGrid); until then the admin copies it. */
-adminRouter.post('/users/invite', ah<AuthedRequest>(async (req, res) => {
+adminRouter.post('/users/invite', requireAdmin, ah<AuthedRequest>(async (req, res) => {
   const b = z.object({
     name: z.string().min(1).max(120), email: z.string().email(), role: z.enum(['admin', 'agent']).default('agent'),
     lines: z.array(z.enum(LINES)).default([]), hoursStart: Hours.default('08:00'), hoursEnd: Hours.default('17:00'),
@@ -52,6 +51,8 @@ adminRouter.patch('/users/:id', ah<AuthedRequest>(async (req, res) => {
     calendarEmail: z.string().email().or(z.literal('')).nullable().optional().transform((v) => (v === '' ? null : v)),
   }).parse(req.body);
   const id = String(req.params.id);
+  // Anyone can update a teammate's lines, hours, call limits and target; roles and sign-in emails stay with the Super Admin.
+  if (req.user.role !== 'admin' && (b.role !== undefined || b.email !== undefined)) throw forbidden('Only the Super Admin can change roles and sign-in emails');
   if (id === req.user.id && b.role === 'agent') throw badRequest('You cannot remove your own Super Admin role');
   if (b.email) {
     const taken = await db.query.users.findFirst({ where: eq(users.email, b.email) });
@@ -63,7 +64,7 @@ adminRouter.patch('/users/:id', ah<AuthedRequest>(async (req, res) => {
 }));
 
 /** Deactivates the user (history is kept) and moves their open leads back to intake. */
-adminRouter.delete('/users/:id', ah<AuthedRequest>(async (req, res) => {
+adminRouter.delete('/users/:id', requireAdmin, ah<AuthedRequest>(async (req, res) => {
   const id = String(req.params.id);
   if (id === req.user.id) throw badRequest('You cannot remove yourself');
   const u = await db.query.users.findFirst({ where: and(eq(users.id, id), eq(users.agencyId, req.user.agencyId)) });
@@ -81,7 +82,7 @@ adminRouter.delete('/users/:id', ah<AuthedRequest>(async (req, res) => {
 
 /** Admin-triggered password reset: emails the user a link and returns it so the admin can share it directly. */
 /** Emails the invite again (same link) to a user who hasn't set a password yet. */
-adminRouter.post('/users/:id/resend-invite', ah<AuthedRequest>(async (req, res) => {
+adminRouter.post('/users/:id/resend-invite', requireAdmin, ah<AuthedRequest>(async (req, res) => {
   const u = await db.query.users.findFirst({ where: and(eq(users.id, String(req.params.id)), eq(users.agencyId, req.user.agencyId)) });
   if (!u || !u.active) throw notFound('User not found');
   if (!u.inviteToken || u.passwordHash) throw badRequest('This user has already accepted their invite');
@@ -90,7 +91,7 @@ adminRouter.post('/users/:id/resend-invite', ah<AuthedRequest>(async (req, res) 
   res.json({ ok: true, inviteLink });
 }));
 
-adminRouter.post('/users/:id/reset', ah<AuthedRequest>(async (req, res) => {
+adminRouter.post('/users/:id/reset', requireAdmin, ah<AuthedRequest>(async (req, res) => {
   const u = await db.query.users.findFirst({ where: and(eq(users.id, String(req.params.id)), eq(users.agencyId, req.user.agencyId)) });
   if (!u || !u.active) throw notFound('User not found');
   res.json({ resetLink: await issueReset(u.id) });
@@ -145,12 +146,12 @@ adminRouter.patch('/settings', ah<AuthedRequest>(async (req, res) => {
 
 /* ---------- lead sources ---------- */
 
-adminRouter.post('/lead-sources', ah<AuthedRequest>(async (req, res) => {
+adminRouter.post('/lead-sources', requireAdmin, ah<AuthedRequest>(async (req, res) => {
   const b = z.object({ name: z.string().min(1).max(80), costPerLead: z.number().min(0).default(0), isVendor: z.boolean().default(false) }).parse(req.body);
   const [s] = await insertReturning(db, leadSources, { ...b, agencyId: req.user.agencyId, webhookKey: randomBytes(16).toString('hex') });
   res.status(201).json(s);
 }));
-adminRouter.patch('/lead-sources/:id', ah<AuthedRequest>(async (req, res) => {
+adminRouter.patch('/lead-sources/:id', requireAdmin, ah<AuthedRequest>(async (req, res) => {
   const b = z.object({ costPerLead: z.number().min(0).optional(), isVendor: z.boolean().optional() }).parse(req.body);
   const [s] = await updateReturning(db, leadSources, b, and(eq(leadSources.id, String(req.params.id)), eq(leadSources.agencyId, req.user.agencyId)));
   if (!s) throw notFound('Source not found');
@@ -158,7 +159,7 @@ adminRouter.patch('/lead-sources/:id', ah<AuthedRequest>(async (req, res) => {
 }));
 
 /** New webhook key for a vendor (the old address stops working). */
-adminRouter.post('/lead-sources/:id/rotate-key', ah<AuthedRequest>(async (req, res) => {
+adminRouter.post('/lead-sources/:id/rotate-key', requireAdmin, ah<AuthedRequest>(async (req, res) => {
   const [s] = await updateReturning(db, leadSources, { webhookKey: randomBytes(16).toString('hex') }, and(eq(leadSources.id, String(req.params.id)), eq(leadSources.agencyId, req.user.agencyId)));
   if (!s) throw notFound('Source not found');
   res.json(s);
@@ -176,7 +177,7 @@ adminRouter.patch('/templates/:id', ah<AuthedRequest>(async (req, res) => {
   if (!t) throw notFound('Template not found');
   res.json(t);
 }));
-adminRouter.delete('/templates/:id', ah<AuthedRequest>(async (req, res) => {
+adminRouter.delete('/templates/:id', requireAdmin, ah<AuthedRequest>(async (req, res) => {
   await db.delete(templates).where(and(eq(templates.id, String(req.params.id)), eq(templates.agencyId, req.user.agencyId)));
   res.json({ ok: true });
 }));
@@ -214,7 +215,7 @@ adminRouter.get('/text-search', ah<AuthedRequest>(async (req, res) => {
   res.json({ hits: await findText(q, req.query.regex === 'true') });
 }));
 /** Deletes messages, notes, notifications and team emails that contain `q`. Anything else is only reported. */
-adminRouter.post('/text-purge', ah<AuthedRequest>(async (req, res) => {
+adminRouter.post('/text-purge', requireAdmin, ah<AuthedRequest>(async (req, res) => {
   const { q, regex } = z.object({ q: z.string().trim().min(4), regex: z.boolean().default(false) }).parse(req.body);
   const like = `%${q.toLowerCase()}%`;
   if (regex) {

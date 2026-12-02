@@ -18,7 +18,7 @@ type Contact = { id: string; firstName: string; lastName: string; phone: string;
 /** Top 20 most-called contacts + favorites, searchable by name or initials (SOW 3). */
 /** `onDial` calls a saved contact's number (carrier service lines etc.). */
 export function SpeedDial({ onClose, onCall, onDial }: { onClose: () => void; onCall?: (l: Lead) => void; onDial?: (number: string) => void }) {
-  const { me, isAdmin } = useMe();
+  const { me, isAdmin, isSuperAdmin } = useMe();
   const toast = useToast();
   const saved = useQuery({ queryKey: ['speed-dial-contacts'], queryFn: () => api<SavedContact[]>('/speed-dial/contacts') });
   const [adding, setAdding] = useState(false);
@@ -68,7 +68,7 @@ export function SpeedDial({ onClose, onCall, onDial }: { onClose: () => void; on
         <div className="list">{contacts.map((c) => (
           <div className="li" key={c.id}><span style={{ color: 'var(--accent)', display: 'inline-flex' }}><Icon name="star" className="sm fill" /></span>
             <div className="grow"><b>{c.name}</b><small className="mono">{pretty(c.phone)}{c.shared ? ' · team' : ''}</small></div>
-            {(c.userId === me.id || isAdmin) && <button className="icon-btn sm" onClick={() => delC.mutate(c.id)} aria-label={`Remove ${c.name}`}><Icon name="trash" className="sm" /></button>}
+            {(c.userId === me.id || isSuperAdmin) && <button className="icon-btn sm" onClick={() => delC.mutate(c.id)} aria-label={`Remove ${c.name}`}><Icon name="trash" className="sm" /></button>}
             <button className="icon-btn call" onClick={() => dialNumber(c.phone)} aria-label={`Call ${c.name}`}><Icon name="phone" className="sm" /></button>
           </div>))}
           {!contacts.length && !adding && <p className="muted">Add carrier service lines and other numbers you call often.</p>}</div></div>

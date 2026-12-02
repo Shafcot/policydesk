@@ -85,26 +85,25 @@ describe('dial pad', () => {
     return request(app).post('/webhooks/twilio/voice').set('x-twilio-signature', twilio.getExpectedTwilioSignature(process.env.TWILIO_AUTH_TOKEN!, url, params)).type('form').send(params);
   }
 
-  it('looks up typed numbers: own lead, another agent’s lead, or new', async () => {
+  it('looks up typed numbers: own lead, another agent’s lead (now callable), or new', async () => {
     const maya = await user(MAYA);
     const own = await db.query.leads.findFirst({ where: eq(leads.agentId, maya.id) });
     const other = await otherAgentsLead(maya.id);
     const m = await as(MAYA);
     expect((await m.get(`/api/dialpad/lookup?phone=${encodeURIComponent(own!.phone)}`)).body.lead.id).toBe(own!.id);
-    expect((await m.get(`/api/dialpad/lookup?phone=${encodeURIComponent(other.phone)}`)).body.blocked).toMatch(/another agent/);
+    expect((await m.get(`/api/dialpad/lookup?phone=${encodeURIComponent(other.phone)}`)).body.lead.id).toBe(other.id);
     const fresh = (await m.get('/api/dialpad/lookup?phone=4155550199')).body;
     expect(fresh).toMatchObject({ valid: true, number: '+14155550199', lead: null });
     expect((await m.get('/api/dialpad/lookup?phone=12')).status).toBe(400);
   });
 
-  it('dials typed numbers, but refuses another agent’s lead', async () => {
+  it('dials typed numbers, including another agent’s lead', async () => {
     const maya = await user(MAYA);
     const ok = await voice({ From: `client:${maya.id}`, to: '+14155550199' });
     expect(ok.text).toContain('<Conference');
     const other = await otherAgentsLead(maya.id, true);
     const no = await voice({ From: `client:${maya.id}`, to: other.phone });
-    expect(no.text).toContain('another agent');
-    expect(no.text).not.toContain('<Conference');
+    expect(no.text).toContain('<Conference');
   });
 
   it('can give a lead created from the dial pad to the caller', async () => {

@@ -86,7 +86,7 @@ describe('outbound calls', () => {
 });
 
 describe('listen in and whisper', () => {
-  it('lets the Super Admin join muted or coaching the agent, and nobody else', async () => {
+  it('lets a teammate join muted or coaching the agent', async () => {
     const { id, agentSid, customerSid, lead } = await outbound();
     const admin = await user(ADMIN), daniel = await user(DANIEL);
     const listen = await hook('voice', { From: `client:${admin.id}`, CallSid: sid(), monitor: id, mode: 'listen' });
@@ -95,7 +95,7 @@ describe('listen in and whisper', () => {
     const whisper = await hook('voice', { From: `client:${admin.id}`, CallSid: sid(), monitor: id, mode: 'whisper' });
     expect(whisper.text).toContain(`coach="${agentSid}"`);
     const agent = await hook('voice', { From: `client:${daniel.id}`, CallSid: sid(), monitor: id, mode: 'listen' });
-    expect(agent.text).not.toContain('<Conference');
+    expect(agent.text).toContain('<Conference');
     // the admin leaving doesn't end the call
     await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-leave', CallSid: 'CA' + '7'.repeat(32) });
     expect((await lc(id)).status).toBe('active');
@@ -128,6 +128,25 @@ describe('transfers', () => {
     await hook(`customer-status?id=${id}`, { CallStatus: 'completed', CallSid: customerSid });
     expect((await lc(id)).status).toBe('ended');
     await db.update(leads).set({ lockedById: null, agentId: (await user(MAYA)).id }).where(eq(leads.id, lead.id));
+  });
+
+  it('add to call: a conference where everyone stays; the added person can leave and the call goes on', async () => {
+    const { id, agentSid, customerSid, lead } = await outbound();
+    const r = await (await as(MAYA)).post(`/api/calls/live/${id}/transfer`, { mode: 'add', number: '(800) 555-0199' });
+    expect(r.status).toBe(200);
+    const leg = log.find((o) => o[0] === 'call.create' && o[2].to === '+18005550199')!;
+    expect(leg).toBeTruthy();
+    expect(log.some((o) => o[0] === 'call.update' && o[1] === agentSid)).toBe(false); // the agent stays on
+    await hook(`transfer-status?id=${id}`, { CallStatus: 'in-progress', CallSid: leg[1]! });
+    expect((await lc(id)).transfer).toMatchObject({ mode: 'add', state: 'joined' });
+    // the added person hangs up: the call carries on with the agent and the customer
+    await hook(`transfer-status?id=${id}`, { CallStatus: 'completed', CallSid: leg[1]! });
+    const after = await lc(id);
+    expect(after.transfer).toBeNull();
+    expect(after.status).toBe('active');
+    expect(after.agentId).toBe((await user(MAYA)).id);
+    await hook(`customer-status?id=${id}`, { CallStatus: 'completed', CallSid: customerSid });
+    await db.update(leads).set({ lockedById: null }).where(eq(leads.id, lead.id));
   });
 
   it('blind: the agent drops off at once; an outside number takes the call', async () => {
@@ -232,12 +251,11 @@ describe('logging a browser call', () => {
 });
 
 describe('speed-dial contacts', () => {
-  it('saves personal numbers; only the admin shares with the team', async () => {
+  it('saves personal numbers and shares team numbers', async () => {
     const m = await as(MAYA);
     const c = await m.post('/api/speed-dial/contacts', { name: 'Progressive service', phone: '(800) 776-4737' });
     expect(c.status).toBe(201);
     expect(c.body.phone).toBe('+18007764737');
-    expect((await m.post('/api/speed-dial/contacts', { name: 'X', phone: '8005550000', shared: true })).status).toBe(403);
     const shared = await (await as(ADMIN)).post('/api/speed-dial/contacts', { name: 'Travelers claims', phone: '8002528377', shared: true });
     const mine = (await m.get('/api/speed-dial/contacts')).body.map((x: { name: string }) => x.name);
     expect(mine).toEqual(expect.arrayContaining(['Progressive service', 'Travelers claims']));

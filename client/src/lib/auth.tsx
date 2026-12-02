@@ -48,5 +48,7 @@ export function useAuth() {
 export function useMe() {
   const { user } = useAuth();
   if (!user) throw new Error('useMe without a user');
-  return { me: user, isAdmin: user.role === 'admin' };
+  // Everyone on the team gets the full (Super Admin) screens. `isSuperAdmin` guards only inviting/removing people,
+  // roles, integrations, phone numbers and deleting.
+  return { me: user, isAdmin: true, isSuperAdmin: user.role === 'admin' };
 }

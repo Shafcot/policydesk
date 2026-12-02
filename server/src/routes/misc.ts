@@ -6,7 +6,7 @@ import { customers, leadSources, notifications, policies, sales } from '../db/sc
 import { CARRIERS, LINES } from '../domain.js';
 import { getSettings } from '../services/rules.js';
 import { ah, badRequest } from '../lib/http.js';
-import { requireAdmin, type AuthedRequest } from '../middleware/auth.js';
+import type { AuthedRequest } from '../middleware/auth.js';
 import { notify, runAutoMoves, setStage } from '../services/rules.js';
 import { fire } from '../services/automation.js';
 import { insertReturning } from '../db/helpers.js';
@@ -73,6 +73,6 @@ metaRouter.get('/lookups', ah<AuthedRequest>(async (req, res) => {
   const st = await getSettings(req.user.agencyId);
   res.json({ sources: sources.map((x) => (req.user.role === 'admin' ? x : { ...x, webhookKey: null })), carriers: st.carriers.length ? st.carriers : CARRIERS, lines: LINES });
 }));
-metaRouter.post('/auto-moves', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+metaRouter.post('/auto-moves', ah<AuthedRequest>(async (req, res) => {
   res.json({ moved: await runAutoMoves(req.user.agencyId) });
 }));

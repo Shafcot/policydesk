@@ -34,8 +34,8 @@ describe('bad leads', () => {
       await fire(db, 'new_lead', { agencyId: l.agencyId, leadId: l.id });
       expect(await db.query.automationRuns.findFirst({ where: eq(automationRuns.leadId, l.id) })).toBeUndefined();
     }
-    expect((await maya.patch(`/api/leads/${lead.id}`, { badReason: null })).status).toBe(403);
-    expect((await (await as(ADMIN)).patch(`/api/leads/${lead.id}`, { badReason: null })).status).toBe(200);
+    // anyone on the team can clear a bad-lead flag now
+    expect((await maya.patch(`/api/leads/${lead.id}`, { badReason: null })).status).toBe(200);
     expect((await get(lead.id)).badReason).toBeNull();
   });
 
@@ -72,6 +72,6 @@ describe('bad leads', () => {
     expect(vx).toMatchObject({ bad: 3, leads: 3, counts: { bad_number: 2, dns: 1 } });
     expect(rep.body.byAgent.some((g: { agentName: string }) => g.agentName)).toBe(true);
     expect(rep.body.leads.find((x: { id: string }) => x.id === c.id).markedBy).toBeTruthy();
-    expect((await (await as(MAYA)).get('/api/admin/bad-leads')).status).toBe(403);
+    expect((await (await as(MAYA)).get('/api/admin/bad-leads')).status).toBe(200);
   });
 });

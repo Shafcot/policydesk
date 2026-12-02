@@ -20,7 +20,7 @@ const err = (e: unknown, fallback = 'Something went wrong') => (e instanceof Api
 /* ============ Users ============ */
 
 export function Users() {
-  const { me } = useMe();
+  const { me, isSuperAdmin } = useMe();
   const qc = useQueryClient();
   const toast = useToast();
   const team = useTeam();
@@ -45,8 +45,8 @@ export function Users() {
   if (!team.data) return <Loading />;
   return (
     <>
-      <PageHead title="Users" sub="Invite agents and set roles, lines of insurance, working hours and daily call limits."
-        actions={<button className="btn primary" onClick={() => setEdit('new')}><Icon name="userplus" className="sm" />Invite user</button>} />
+      <PageHead title="Users" sub={isSuperAdmin ? 'Invite agents and set roles, lines of insurance, working hours and daily call limits.' : 'Your team: lines of insurance, working hours and daily call limits.'}
+        actions={isSuperAdmin && <button className="btn primary" onClick={() => setEdit('new')}><Icon name="userplus" className="sm" />Invite user</button>} />
       <section className="panel"><div className="tbl-wrap"><table className="tbl"><thead><tr><th>User</th><th>Role</th><th>Lines of insurance</th><th>Phone number</th><th>Hours</th><th className="r">Calls / day</th><th>Status</th><th /></tr></thead><tbody>
         {team.data.map((u) => (
           <tr key={u.id}>
@@ -59,9 +59,9 @@ export function Users() {
             <td>{u.invited ? <Pill color="--warn">Invite sent</Pill> : <span className="row" style={{ gap: 6 }}><span className={`dot ${u.status}`} />{{ available: 'Available', oncall: 'On call', offline: 'Offline' }[u.status]}</span>}</td>
             <td><div className="row" style={{ flexWrap: 'nowrap' }}>
               <button className="btn sm" onClick={() => setEdit(u)}><Icon name="edit" className="sm" />Edit</button>
-              {!u.invited && <button className="btn sm" onClick={() => reset.mutate(u.id)} title="Email a password reset link">Reset password</button>}
-              {u.invited && <button className="btn sm" disabled={resend.isPending} onClick={() => resend.mutate(u.id)} title="Email the invite link again">Resend invite</button>}
-              {u.id !== me.id && (confirm === u.id
+              {isSuperAdmin && !u.invited && <button className="btn sm" onClick={() => reset.mutate(u.id)} title="Email a password reset link">Reset password</button>}
+              {isSuperAdmin && u.invited && <button className="btn sm" disabled={resend.isPending} onClick={() => resend.mutate(u.id)} title="Email the invite link again">Resend invite</button>}
+              {isSuperAdmin && u.id !== me.id && (confirm === u.id
                 ? <button className="btn sm danger" onClick={() => remove.mutate(u.id)}>Confirm remove</button>
                 : <button className="btn sm danger" onClick={() => setConfirm(u.id)}>Remove</button>)}
             </div></td>
@@ -81,6 +81,7 @@ export function Users() {
 }
 
 function UserModal({ user, onClose, onInvited }: { user: User | null; onClose: () => void; onInvited: (link: string) => void }) {
+  const { isSuperAdmin } = useMe();
   const qc = useQueryClient();
   const toast = useToast();
   const [f, setF] = useState({
@@ -104,7 +105,7 @@ function UserModal({ user, onClose, onInvited }: { user: User | null; onClose: (
   const save = useMutation({
     mutationFn: async () => {
       const r = user
-        ? await api(`/admin/users/${user.id}`, { method: 'PATCH', json: { name: f.name, email: f.email.trim(), role: f.role, lines: f.lines, hoursStart: f.hoursStart, hoursEnd: f.hoursEnd, daysOff: f.daysOff, minCallsPerDay: f.minCallsPerDay, maxCallsPerDay: f.maxCallsPerDay, calendarEmail: f.calendarEmail.trim() || null } })
+        ? await api(`/admin/users/${user.id}`, { method: 'PATCH', json: { name: f.name, ...(isSuperAdmin ? { email: f.email.trim(), role: f.role } : {}), lines: f.lines, hoursStart: f.hoursStart, hoursEnd: f.hoursEnd, daysOff: f.daysOff, minCallsPerDay: f.minCallsPerDay, maxCallsPerDay: f.maxCallsPerDay, calendarEmail: f.calendarEmail.trim() || null } })
         : await api<{ inviteLink: string; user: { id: string } }>('/admin/users/invite', { method: 'POST', json: { name: f.name, email: f.email, role: f.role, lines: f.lines, hoursStart: f.hoursStart, hoursEnd: f.hoursEnd, minCallsPerDay: f.minCallsPerDay, maxCallsPerDay: f.maxCallsPerDay } });
       const id = user?.id ?? (r as { user: { id: string } }).user.id;
       try { await applyNumber(id); } catch (e) { toast(`${user ? 'Saved' : 'User created'}, but the phone number wasn’t set: ${err(e)}`, 'alert'); }
@@ -118,13 +119,13 @@ function UserModal({ user, onClose, onInvited }: { user: User | null; onClose: (
       footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!f.name || !f.email || save.isPending || (pick === 'buy' && !buyNumber)} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : user ? 'Save changes' : 'Create invitation'}</button></>}>
       <div className="form-grid">
         <div className="field"><label htmlFor="u-name">Full name</label><input id="u-name" className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
-        <div className="field"><label htmlFor="u-email">Email</label><input id="u-email" className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
-        <div className="field"><label htmlFor="u-role">Role</label><select id="u-role" className="input" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as User['role'] })}><option value="agent">Agent</option><option value="admin">Super Admin</option></select></div>
+        <div className="field"><label htmlFor="u-email">Email</label><input id="u-email" className="input" type="email" value={f.email} disabled={!isSuperAdmin} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
+        <div className="field"><label htmlFor="u-role">Role</label><select id="u-role" className="input" value={f.role} disabled={!isSuperAdmin} onChange={(e) => setF({ ...f, role: e.target.value as User['role'] })}><option value="agent">Agent</option><option value="admin">Super Admin</option></select></div>
         <div className="field"><label>Working hours</label><div className="row" style={{ flexWrap: 'nowrap' }}><input className="input" type="time" value={f.hoursStart} onChange={(e) => setF({ ...f, hoursStart: e.target.value })} aria-label="Start" /><input className="input" type="time" value={f.hoursEnd} onChange={(e) => setF({ ...f, hoursEnd: e.target.value })} aria-label="End" /></div></div>
         <div className="field"><label htmlFor="u-min">Min calls / day</label><input id="u-min" className="input num" type="number" value={f.minCallsPerDay} onChange={(e) => setF({ ...f, minCallsPerDay: Number(e.target.value) })} /></div>
         <div className="field"><label htmlFor="u-max">Max calls / day</label><input id="u-max" className="input num" type="number" value={f.maxCallsPerDay} onChange={(e) => setF({ ...f, maxCallsPerDay: Number(e.target.value) })} /></div>
         <div className="field full"><label>Lines of insurance</label><div className="chips">{LINES.map((l) => <button type="button" key={l} className={`chip ${f.lines.includes(l) ? 'on' : ''}`} onClick={() => toggle('lines', l)}>{l}</button>)}</div></div>
-        <div className="field full"><label htmlFor="u-num">Phone number</label>
+        {isSuperAdmin && <div className="field full"><label htmlFor="u-num">Phone number</label>
           <select id="u-num" className="input" value={pick} onChange={(e) => { setPick(e.target.value); setBuyNumber(''); }}>
             <option value="keep">{current ? `Keep ${prettyNumber(current.number)}` : user ? 'No number (uses the default caller ID)' : 'No number for now (uses the default caller ID)'}</option>
             {current && <option value="none">Remove their number</option>}
@@ -132,7 +133,7 @@ function UserModal({ user, onClose, onInvited }: { user: User | null; onClose: (
             {nums.data?.twilio && <option value="buy">Buy a new number…</option>}
           </select>
           {pick === 'buy' && <BuySearch value={buyNumber} onPick={setBuyNumber} />}
-        </div>
+        </div>}
         {user && <div className="field full"><label htmlFor="u-cal">Outlook calendar email (optional)</label><input id="u-cal" className="input" type="email" placeholder={user.email} value={f.calendarEmail} onChange={(e) => setF({ ...f, calendarEmail: e.target.value })} /><small className="help">Only if their Microsoft 365 mailbox differs from their sign-in email. Used for Outlook calendar sync.</small></div>}
         {user && <div className="field full"><label>Days off</label><div className="chips">{DAYS.map((d) => <button type="button" key={d} className={`chip ${f.daysOff.includes(d) ? 'on' : ''}`} onClick={() => toggle('daysOff', d)}>{d}</button>)}</div></div>}
       </div>
@@ -155,8 +156,11 @@ type SettingsResp = { agency: { name: string; brandName: string; brandColor: str
 
 const TABS = [['assignment', 'Lead assignment'], ['calls', 'Call schedule'], ['pipeline', 'Pipeline rules'], ['fields', 'Custom fields'], ['sources', 'Lead sources'], ['templates', 'Message templates'], ['reviews', 'Review links'], ['hours', 'Business hours'], ['brand', 'Branding'], ['optout', 'Opt-out'], ['targets', 'Targets'], ['scripts', 'Call scripts'], ['carriers', 'Carriers'], ['phone', 'Phone menu'], ['ai', 'AI texting'], ['integrations', 'Integrations']] as const;
 type Tab = (typeof TABS)[number][0];
+/** Settings only the Super Admin sees: lead-source links and integration keys. */
+const SUPER_TABS: string[] = ['sources', 'integrations'];
 
 export function SettingsPage() {
+  const { isSuperAdmin } = useMe();
   const qc = useQueryClient();
   const toast = useToast();
   const [tab, setTab] = useState<Tab>('assignment');
@@ -181,7 +185,7 @@ export function SettingsPage() {
     <>
       <PageHead title="Settings" sub="Agency-wide configuration. Only the Super Admin can change these." />
       <div className="settings">
-        <nav className="panel set-nav">{TABS.map(([k, n]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{n}</button>)}</nav>
+        <nav className="panel set-nav">{TABS.filter(([k]) => isSuperAdmin || !SUPER_TABS.includes(k)).map(([k, n]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{n}</button>)}</nav>
         <section className="panel"><div className="panel-b set-sec" style={{ paddingTop: 18 }}>
           {tab === 'assignment' && <>
             <h2>Lead assignment</h2>
@@ -201,7 +205,7 @@ export function SettingsPage() {
             <p className="help">Stages: {Object.values(STG).map((x) => x.n).join(' → ')}</p>
           </>}
           {tab === 'fields' && <CustomFields value={s.customFields} onChange={(v) => set('customFields', v)} />}
-          {tab === 'sources' && <Sources />}
+          {tab === 'sources' && isSuperAdmin && <Sources />}
           {tab === 'templates' && <Templates />}
           {tab === 'reviews' && <>
             <h2>Review links</h2><p className="help">Sent together in one review-request message after a policy is won.</p>
@@ -237,7 +241,7 @@ export function SettingsPage() {
           {tab === 'carriers' && <CarrierSettings s={s} set={set as never} fallback={pub.data?.carriers ?? []} />}
           {tab === 'phone' && <PhoneMenuSettings s={s} set={set as never} />}
           {tab === 'ai' && <AiTextingSettings s={s} set={set as never} />}
-          {tab === 'integrations' && <Integrations />}
+          {tab === 'integrations' && isSuperAdmin && <Integrations />}
           {savesHere && <div className="row" style={{ justifyContent: 'flex-end' }}>{dirty && <button className="btn" onClick={() => { setDraft({}); setAgency({}); }}>Discard</button>}<button className="btn primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>Save changes</button></div>}
         </div></section>
       </div>
@@ -294,6 +298,7 @@ function Templates() {
     mutationFn: (t: Partial<Template>) => t.id ? api(`/admin/templates/${t.id}`, { method: 'PATCH', json: { name: t.name, subject: t.subject, body: t.body } }) : api('/admin/templates', { method: 'POST', json: { channel: t.channel, name: t.name, subject: t.subject ?? null, body: t.body } }),
     onSuccess: () => { setEdit(null); refresh(); toast('Template saved'); }, onError: (e) => toast(err(e), 'alert'),
   });
+  const { isSuperAdmin } = useMe();
   const del = useMutation({ mutationFn: (id: string) => api(`/admin/templates/${id}`, { method: 'DELETE' }), onSuccess: () => { refresh(); toast('Template deleted'); } });
   return (
     <>
@@ -301,7 +306,7 @@ function Templates() {
       <p className="help">Variables: {'{first} {agent} {agency} {line} {booking}'}</p>
       <div className="list">{(tpls.data ?? []).map((t) => (
         <div className="li" key={t.id} style={{ alignItems: 'flex-start' }}><span className="tag">{t.channel.toUpperCase()}</span><div className="grow"><b>{t.name}</b><small style={{ whiteSpace: 'normal' }}>{t.body}</small></div>
-          <button className="icon-btn sm" onClick={() => setEdit(t)} aria-label={`Edit ${t.name}`}><Icon name="edit" className="sm" /></button><button className="icon-btn sm" onClick={() => del.mutate(t.id)} aria-label={`Delete ${t.name}`}><Icon name="trash" className="sm" /></button></div>
+          <button className="icon-btn sm" onClick={() => setEdit(t)} aria-label={`Edit ${t.name}`}><Icon name="edit" className="sm" /></button>{isSuperAdmin && <button className="icon-btn sm" onClick={() => del.mutate(t.id)} aria-label={`Delete ${t.name}`}><Icon name="trash" className="sm" /></button>}</div>
       ))}</div>
       {edit && (
         <Modal title={edit.id ? 'Edit template' : 'New template'} onClose={() => setEdit(null)} footer={<><button className="btn" onClick={() => setEdit(null)}>Cancel</button><button className="btn primary" disabled={!edit.name || !edit.body} onClick={() => save.mutate(edit)}>Save template</button></>}>

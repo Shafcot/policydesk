@@ -190,8 +190,6 @@ numbersRouter.get('/dialpad/lookup', ah<AuthedRequest>(async (req, res) => {
   if (!e164) return res.json({ valid: false });
   const lead = await leadByPhone(e164, req.user.agencyId);
   if (!lead) return res.json({ valid: true, number: e164, lead: null });
-  const mine = req.user.role === 'admin' || lead.agentId === req.user.id;
-  if (!mine) return res.json({ valid: true, number: e164, lead: null, blocked: 'This number belongs to a lead assigned to another agent.' });
   res.json({ valid: true, number: e164, lead });
 }));
 

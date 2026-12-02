@@ -7,12 +7,12 @@ import { appointments, calls, favorites, leads, messages, notes, templates, user
 import { CARRIERS, lineType } from '../domain.js';
 import { toE164 } from '../integrations/phone.js';
 import { ah, badRequest, forbidden, notFound } from '../lib/http.js';
-import type { AuthedRequest } from '../middleware/auth.js';
+import { isManager, requireAdmin, type AuthedRequest } from '../middleware/auth.js';
 import { getSettings, notify } from '../services/rules.js';
 import { fire, stopRuns } from '../services/automation.js';
 import { queueMessage } from '../services/messaging.js';
 import { insertReturning, updateReturning, rowsOf } from '../db/helpers.js';
-import { getVisibleLead, leadScope } from '../services/scope.js';
+import { getVisibleLead, leadScope, viewScope } from '../services/scope.js';
 
 export const workRouter = Router();
 
@@ -48,7 +48,7 @@ workRouter.delete('/favorites/:leadId', ah<AuthedRequest>(async (req, res) => {
 
 workRouter.get('/appointments', ah<AuthedRequest>(async (req, res) => {
   const q = z.object({ from: z.string().datetime(), to: z.string().datetime(), agent: z.string().uuid().optional() }).parse(req.query);
-  const who = req.user.role === 'admin' ? (q.agent ? [eq(appointments.userId, q.agent)] : []) : [eq(appointments.userId, req.user.id)];
+  const who = isManager(req.user) ? (q.agent ? [eq(appointments.userId, q.agent)] : []) : [eq(appointments.userId, req.user.id)];
   const rows = await db.select({ a: appointments, firstName: leads.firstName, lastName: leads.lastName, line: leads.line, agentName: users.name })
     .from(appointments).innerJoin(leads, eq(appointments.leadId, leads.id)).innerJoin(users, eq(appointments.userId, users.id))
     .where(and(eq(leads.agencyId, req.user.agencyId), gte(appointments.startsAt, new Date(q.from)), lt(appointments.startsAt, new Date(q.to)), ...who))
@@ -72,7 +72,7 @@ workRouter.patch('/appointments/:id', ah<AuthedRequest>(async (req, res) => {
   const appt = await db.query.appointments.findFirst({ where: eq(appointments.id, String(req.params.id)) });
   if (!appt) throw notFound('Appointment not found');
   const lead = await getVisibleLead(req.user, appt.leadId);
-  if (req.user.role !== 'admin' && appt.userId !== req.user.id) throw forbidden();
+  if (!isManager(req.user) && appt.userId !== req.user.id) throw forbidden();
   await db.update(appointments).set({ status, updatedAt: new Date() }).where(eq(appointments.id, appt.id));
   if (status === 'noshow') {
     // SOW 6 missed appointment: the "Missed appointment" automation texts the lead to rebook and alerts agent + admin.
@@ -100,7 +100,7 @@ workRouter.get('/inbox', ah<AuthedRequest>(async (req, res) => {
     email: sql<number>`cast(coalesce(sum(case when ${messages.channel} = 'email' then 1 else 0 end),0) as signed)`.as('email_n'),
   }).from(messages).groupBy(messages.leadId).as('last');
   const rows = await db.select({ lead: leads, lastAt: last.lastAt, unread: last.unread, sms: last.sms, email: last.email })
-    .from(last).innerJoin(leads, eq(leads.id, last.leadId)).where(leadScope(req.user)).orderBy(desc(last.lastAt)).limit(200);
+    .from(last).innerJoin(leads, eq(leads.id, last.leadId)).where(viewScope(req.user)).orderBy(desc(last.lastAt)).limit(200);
   const ids = rows.map((r) => r.lead.id);
   const latest = ids.length
     // Newest message per lead (window function: MySQL 8 / MariaDB 10.2+).
@@ -123,8 +123,8 @@ workRouter.post('/leads/:id/read', ah<AuthedRequest>(async (req, res) => {
   res.json({ ok: true });
 }));
 
-/** Deletes one text or email from a conversation (the lead's owner or the Super Admin). */
-workRouter.delete('/messages/:id', ah<AuthedRequest>(async (req, res) => {
+/** Deletes one text or email from a conversation (Super Admin). */
+workRouter.delete('/messages/:id', requireAdmin, ah<AuthedRequest>(async (req, res) => {
   const m = await db.query.messages.findFirst({ where: eq(messages.id, String(req.params.id)) });
   if (!m) throw notFound('Message not found');
   if (m.leadId) await getVisibleLead(req.user, m.leadId);
@@ -133,8 +133,8 @@ workRouter.delete('/messages/:id', ah<AuthedRequest>(async (req, res) => {
   res.json({ ok: true });
 }));
 
-/** Deletes one call entry from a lead's history (the lead's owner or the Super Admin). */
-workRouter.delete('/calls/:id', ah<AuthedRequest>(async (req, res) => {
+/** Deletes one call entry from a lead's history (Super Admin). */
+workRouter.delete('/calls/:id', requireAdmin, ah<AuthedRequest>(async (req, res) => {
   const c = await db.query.calls.findFirst({ where: eq(calls.id, String(req.params.id)) });
   if (!c) throw notFound('Call not found');
   await getVisibleLead(req.user, c.leadId);

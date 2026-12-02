@@ -33,7 +33,7 @@ const AutomationIn = z.object({
   stopOnReply: z.boolean(), stopOnBooking: z.boolean(), stopOnWonLost: z.boolean(), businessHoursOnly: z.boolean(),
 });
 
-growthRouter.get('/automations', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+growthRouter.get('/automations', ah<AuthedRequest>(async (req, res) => {
   const list = await db.query.automations.findMany({ where: eq(automations.agencyId, req.user.agencyId), orderBy: [asc(automations.createdAt), asc(automations.name)] });
   const stats = list.length ? await db.select({
     id: automationRuns.automationId,
@@ -44,21 +44,21 @@ growthRouter.get('/automations', requireAdmin, ah<AuthedRequest>(async (req, res
   res.json(list.map((a) => ({ ...a, stats: stats.find((s) => s.id === a.id) ?? { active: 0, completed: 0, stopped: 0 } })));
 }));
 
-growthRouter.post('/automations', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+growthRouter.post('/automations', ah<AuthedRequest>(async (req, res) => {
   const b = AutomationIn.parse(req.body);
   const [a] = await insertReturning(db, automations, { ...b, agencyId: req.user.agencyId });
   res.status(201).json(a);
 }));
 
 /** Switches an automation on or off without re-sending its flow. Runs in progress wait while it's off. */
-growthRouter.patch('/automations/:id', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+growthRouter.patch('/automations/:id', ah<AuthedRequest>(async (req, res) => {
   const { active } = z.object({ active: z.boolean() }).parse(req.body);
   const [a] = await updateReturning(db, automations, { active, updatedAt: new Date() }, and(eq(automations.id, String(req.params.id)), eq(automations.agencyId, req.user.agencyId)));
   if (!a) throw notFound('Automation not found');
   res.json(a);
 }));
 
-growthRouter.put('/automations/:id', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+growthRouter.put('/automations/:id', ah<AuthedRequest>(async (req, res) => {
   const b = AutomationIn.parse(req.body);
   const [a] = await updateReturning(db, automations, { ...b, updatedAt: new Date() }, and(eq(automations.id, String(req.params.id)), eq(automations.agencyId, req.user.agencyId)));
   if (!a) throw notFound('Automation not found');
@@ -71,7 +71,7 @@ growthRouter.delete('/automations/:id', requireAdmin, ah<AuthedRequest>(async (r
   res.json({ ok: true });
 }));
 
-growthRouter.get('/automations/:id/runs', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+growthRouter.get('/automations/:id/runs', ah<AuthedRequest>(async (req, res) => {
   const a = await db.query.automations.findFirst({ where: and(eq(automations.id, String(req.params.id)), eq(automations.agencyId, req.user.agencyId)) });
   if (!a) throw notFound('Automation not found');
   const rows = await db.select({ r: automationRuns, first: leads.firstName, last: leads.lastName, customer: customers.name })
@@ -109,7 +109,7 @@ growthRouter.patch('/tasks/:id', ah<AuthedRequest>(async (req, res) => {
 
 const Audience = z.object({ stage: z.string().optional(), line: z.string().optional(), type: z.string().optional(), includeCustomers: z.boolean().optional() });
 
-growthRouter.get('/campaigns', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+growthRouter.get('/campaigns', ah<AuthedRequest>(async (req, res) => {
   const st = await getSettings(req.user.agencyId);
   const md = localParts(new Date(), st.timezone).md;
   const list = await db.query.campaigns.findMany({ where: eq(campaigns.agencyId, req.user.agencyId), orderBy: desc(campaigns.createdAt) });
@@ -117,12 +117,12 @@ growthRouter.get('/campaigns', requireAdmin, ah<AuthedRequest>(async (req, res) 
   res.json({ campaigns: list, birthdaysToday: bdays });
 }));
 
-growthRouter.post('/campaigns/audience', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+growthRouter.post('/campaigns/audience', ah<AuthedRequest>(async (req, res) => {
   const a = await audienceFor(req.user.agencyId, Audience.parse(req.body));
   res.json({ recipients: a.recipients.length, excluded: a.excluded });
 }));
 
-growthRouter.post('/campaigns/broadcast', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+growthRouter.post('/campaigns/broadcast', ah<AuthedRequest>(async (req, res) => {
   const b = z.object({ name: z.string().min(1).max(120), channel: z.enum(['sms', 'email']), subject: z.string().max(240).optional(), body: z.string().min(1).max(5000), audience: Audience, sendAt: z.string().datetime().optional() }).parse(req.body);
   const st = await getSettings(req.user.agencyId);
   const want = b.sendAt ? new Date(b.sendAt) : new Date();
@@ -135,13 +135,13 @@ growthRouter.post('/campaigns/broadcast', requireAdmin, ah<AuthedRequest>(async 
   res.status(201).json(c);
 }));
 
-growthRouter.post('/campaigns/holiday', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+growthRouter.post('/campaigns/holiday', ah<AuthedRequest>(async (req, res) => {
   const b = z.object({ name: z.string().min(1).max(120), holidayDate: z.string().regex(/^\d\d-\d\d$/), body: z.string().min(1).max(1000), channel: z.enum(['sms', 'email']).default('sms') }).parse(req.body);
   const [c] = await insertReturning(db, campaigns, { ...b, agencyId: req.user.agencyId, kind: 'holiday' });
   res.status(201).json(c);
 }));
 
-growthRouter.patch('/campaigns/:id', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+growthRouter.patch('/campaigns/:id', ah<AuthedRequest>(async (req, res) => {
   const b = z.object({ active: z.boolean().optional(), body: z.string().min(1).max(5000).optional(), subject: z.string().max(240).nullable().optional(), name: z.string().min(1).max(120).optional(), holidayDate: z.string().regex(/^\d\d-\d\d$/).optional(), channel: z.enum(['sms', 'email']).optional() }).parse(req.body);
   const c = await db.query.campaigns.findFirst({ where: and(eq(campaigns.id, String(req.params.id)), eq(campaigns.agencyId, req.user.agencyId)) });
   if (!c) throw notFound('Campaign not found');

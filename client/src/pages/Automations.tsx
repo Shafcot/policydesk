@@ -5,6 +5,7 @@ import { RESULTS, STAGES, type CallResult, type Stage } from '../lib/domain';
 import { ago, fdt } from '../lib/format';
 import { useLookups, useTemplates } from '../lib/hooks';
 import { useToast } from '../lib/toast';
+import { useMe } from '../lib/auth';
 import { Icon } from '../components/Icon';
 import { Loading, Modal, PageHead, Pill } from '../components/ui';
 
@@ -38,6 +39,7 @@ export function Automations() {
   const [draft, setDraft] = useState<Automation | null>(null);
   const lookups = useLookups();
   const [runs, setRuns] = useState(false);
+  const { isSuperAdmin } = useMe();
   const [confirmDel, setConfirmDel] = useState(false);
   const list = data ?? [];
   const selected = list.find((a) => a.id === selId) ?? list[0];
@@ -126,7 +128,7 @@ export function Automations() {
                 <label className="check"><input type="checkbox" checked={d.businessHoursOnly} onChange={(e) => setDraft({ ...d, businessHoursOnly: e.target.checked })} />Only send messages during business hours (set in Settings)</label>
               </div>
               {d.id && <div className="row" style={{ marginTop: 14, justifyContent: 'flex-end' }}>
-                {confirmDel ? <button className="btn sm danger" onClick={() => del.mutate(d.id)}>Confirm delete</button> : <button className="btn sm danger" onClick={() => setConfirmDel(true)}><Icon name="trash" className="sm" />Delete automation</button>}
+                {!isSuperAdmin ? null : confirmDel ? <button className="btn sm danger" onClick={() => del.mutate(d.id)}>Confirm delete</button> : <button className="btn sm danger" onClick={() => setConfirmDel(true)}><Icon name="trash" className="sm" />Delete automation</button>}
               </div>}
             </div>
           </section>
