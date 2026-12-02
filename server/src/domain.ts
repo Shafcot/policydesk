@@ -67,6 +67,8 @@ export type AgencySettings = {
   retryHours: number;
   /** Power dialer: seconds to wait after a call is logged before dialing the next lead. */
   dialerDelaySec: number;
+  /** What "Voicemail" on the call bar leaves on the customer's voicemail. Empty = the built-in message. */
+  voicemailDrop: string;
   requoteMonths: number;
   autoRequote: boolean;
   autoRecycle: boolean;
@@ -123,6 +125,7 @@ export const DEFAULT_SETTINGS: AgencySettings = {
   maxAttempts: 8,
   retryHours: 2,
   dialerDelaySec: 20,
+  voicemailDrop: '',
   requoteMonths: 5,
   autoRequote: true,
   autoRecycle: true,

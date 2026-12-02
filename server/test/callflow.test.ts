@@ -16,7 +16,10 @@ const sid = () => `CA${String(++n).padStart(32, '0')}`;
 const calls$ = Object.assign((s: string) => ({ update: async (v: Record<string, unknown>) => { log.push(['call.update', s, v]); return {}; } }), {
   create: async (v: Record<string, unknown>) => { const s = sid(); log.push(['call.create', s, v]); return { sid: s }; },
 });
-const conferences$ = (s: string) => ({ update: async (v: Record<string, unknown>) => { log.push(['conf.update', s, v]); return {}; } });
+const conferences$ = (s: string) => ({
+  update: async (v: Record<string, unknown>) => { log.push(['conf.update', s, v]); return {}; },
+  participants: (p: string) => ({ update: async (v: Record<string, unknown>) => { log.push(['participant.update', p, v]); return {}; } }),
+});
 
 function hook(path: string, params: Record<string, string>) {
   const url = `${process.env.PUBLIC_API_URL}/webhooks/twilio/${path}`;
@@ -278,5 +281,41 @@ describe('speed-dial contacts', () => {
     expect((await (await as(DANIEL)).get('/api/speed-dial/contacts')).body.map((x: { name: string }) => x.name)).toEqual(['Travelers claims']);
     expect((await (await as(DANIEL)).delete(`/api/speed-dial/contacts/${shared.body.id}`)).status).toBe(403);
     void voicemails;
+  });
+});
+
+describe('hold and voicemail drop', () => {
+  it('puts the customer on hold with music and takes them off', async () => {
+    const { id, customerSid } = await outbound();
+    const maya = await as(MAYA);
+    expect((await maya.post(`/api/calls/live/${id}/hold`, { hold: true })).status).toBe(200);
+    const on = log.find((o) => o[0] === 'participant.update')!;
+    expect(on[1]).toBe(customerSid);
+    expect(on[2]).toMatchObject({ hold: true });
+    expect(String(on[2].holdUrl)).toContain('/webhooks/twilio/hold-music');
+    await maya.post(`/api/calls/live/${id}/hold`, { hold: false });
+    expect(log.filter((o) => o[0] === 'participant.update').at(-1)![2]).toEqual({ hold: false });
+    expect((await (await as(DANIEL)).post(`/api/calls/live/${id}/hold`, { hold: true })).status).toBe(403);
+    await maya.post(`/api/calls/live/${id}/transfer/cancel`);
+    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'conference-end' });
+  });
+
+  it('leaves the voicemail message on the customer line, keeps it up, and ends the agent side', async () => {
+    await setSettings({ voicemailDrop: 'Hi {first}, {agent} from {agency} here. Call {number}.' });
+    const { id, customerSid, agentSid, lead } = await outbound();
+    const r = await (await as(MAYA)).post(`/api/calls/live/${id}/voicemail`);
+    expect(r.status).toBe(200);
+    const redirect = log.find((o) => o[0] === 'call.update' && o[1] === customerSid)!;
+    expect(String(redirect[2].url)).toContain(`/webhooks/twilio/vm-drop?id=${id}`);
+    // the customer leg is redirected, never hung up; the agent leg ends
+    expect(log.some((o) => o[0] === 'call.update' && o[1] === customerSid && o[2].status)).toBe(false);
+    expect(log.some((o) => o[0] === 'call.update' && o[1] === agentSid && o[2].status === 'completed')).toBe(true);
+    const row = await lc(id);
+    expect(row.status).toBe('ended');
+    expect(row.endReason).toBe('voicemail_drop');
+    const tw = await hook(`vm-drop?id=${id}`, { CallSid: customerSid });
+    expect(tw.text).toContain(`Hi ${lead.firstName}, Maya from`);
+    expect(tw.text).toContain('<Hangup');
+    await setSettings({ voicemailDrop: '' });
   });
 });

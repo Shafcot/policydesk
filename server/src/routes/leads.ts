@@ -85,12 +85,20 @@ const NewLead = z.object({
   source: z.string().min(1).max(80),
   /** Dial pad: the person who just called this number keeps the lead instead of auto-assignment. */
   assignToMe: z.boolean().optional(),
+  /** Add Lead form: assign to this teammate instead of the agency's auto-assignment rule. */
+  agentId: z.string().uuid().optional().or(z.literal('')),
 });
 
 /** Manual lead entry. Webhook intake (Facebook, Google, vendors) will reuse createLead() in Milestone 3. */
 leadsRouter.post('/', ah<AuthedRequest>(async (req, res) => {
   const body = NewLead.parse(req.body);
-  const lead = await createLead(req.user.agencyId, body, body.assignToMe ? { id: req.user.id, name: req.user.name } : undefined);
+  let owner = body.assignToMe ? { id: req.user.id, name: req.user.name } : undefined;
+  if (body.agentId) {
+    const u = await db.query.users.findFirst({ where: and(eq(users.id, body.agentId), eq(users.agencyId, req.user.agencyId), eq(users.active, true)) });
+    if (!u) throw badRequest('That teammate wasn’t found');
+    owner = { id: u.id, name: u.name };
+  }
+  const lead = await createLead(req.user.agencyId, body, owner);
   res.status(201).json(lead);
 }));
 

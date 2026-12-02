@@ -2,7 +2,10 @@ import { Router } from 'express';
 import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { customers, leadSources, notifications, policies, sales } from '../db/schema.js';
+import { customers, leadSources, notifications, policies, sales, users } from '../db/schema.js';
+import { sendTeamEmail } from '../services/mailer.js';
+import { env } from '../config.js';
+import { gte } from 'drizzle-orm';
 import { CARRIERS, LINES } from '../domain.js';
 import { getSettings } from '../services/rules.js';
 import { ah, badRequest } from '../lib/http.js';
@@ -64,7 +67,22 @@ wonRouter.post('/:id/won', ah<AuthedRequest>(async (req, res) => {
     return { customer: cust, policy };
   });
   res.status(201).json(result);
+  void announceSale(lead.agencyId, result.policy.agentId ?? req.user.id, req.user.name, { line: body.line, carrier: body.carrier, premium: body.premium, customer: result.customer.name })
+    .catch((e) => console.error('sale email failed', e));
 }));
+
+/** Every sale is emailed to the whole team (everyone active), so the office can celebrate it. */
+async function announceSale(agencyId: string, agentId: string, fallbackName: string, s: { line: string; carrier: string; premium: number; customer: string }) {
+  const agent = await db.query.users.findFirst({ where: eq(users.id, agentId) });
+  const who = agent?.name ?? fallbackName;
+  const team = await db.query.users.findMany({ where: and(eq(users.agencyId, agencyId), eq(users.active, true)) });
+  const premium = `$${Math.round(s.premium).toLocaleString('en-US')}`;
+  const subject = `🎉 New sale: ${who} sold ${s.line} · ${premium}`;
+  const body = `Congratulations ${who}!\n\n${who} just closed a new ${s.line} policy with ${s.carrier} for ${s.customer}.\nAnnual premium: ${premium}\n\nGreat work, team!\n\nOpen Bliss: ${env.CLIENT_ORIGIN}`;
+  for (const u of team) await sendTeamEmail(db, { agencyId, to: u.email, subject, body });
+}
+
+
 
 export const metaRouter = Router();
 metaRouter.get('/lookups', ah<AuthedRequest>(async (req, res) => {
@@ -75,4 +93,13 @@ metaRouter.get('/lookups', ah<AuthedRequest>(async (req, res) => {
 }));
 metaRouter.post('/auto-moves', ah<AuthedRequest>(async (req, res) => {
   res.json({ moved: await runAutoMoves(req.user.agencyId) });
+}));
+
+/** The newest sale in the agency (last 10 minutes), so every screen can show a short celebration. */
+metaRouter.get('/latest-sale', ah<AuthedRequest>(async (req, res) => {
+  const [s] = await db.select({ id: sales.id, line: sales.line, premium: sales.premium, soldAt: sales.soldAt, agentName: users.name })
+    .from(sales).leftJoin(users, eq(sales.agentId, users.id))
+    .where(and(eq(sales.agencyId, req.user.agencyId), gte(sales.soldAt, new Date(Date.now() - 10 * 60e3))))
+    .orderBy(desc(sales.soldAt)).limit(1);
+  res.json(s ?? null);
 }));
