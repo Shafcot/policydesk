@@ -142,7 +142,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [queueMine, setQueueMineState] = useState(() => { try { return localStorage.getItem('bliss.queueMine') === '1'; } catch { return false; } });
   const setQueueMine = useCallback((v: boolean) => { setQueueMineState(v); try { localStorage.setItem('bliss.queueMine', v ? '1' : '0'); } catch { /* private window */ } }, []);
   const queueQ = useQuery({ queryKey: ['queue', queueMine], queryFn: () => api<QueueItem[]>(`/leads/queue/mine${queueMine ? '?mine=1' : ''}`), refetchInterval: 30_000, enabled: !!user });
-  const queue = (queueQ.data ?? []).filter((x) => x.lead.id !== active?.lead?.id);
+  // Leads called from this screen in the last 15 minutes stay out of the queue, even before the server list refreshes.
+  const recentRef = useRef(new Map<string, number>());
+  const queue = (queueQ.data ?? []).filter((x) => x.lead.id !== active?.lead?.id && !((recentRef.current.get(x.lead.id) ?? 0) > Date.now() - 15 * 60e3));
 
   const setStatus = useCallback(async (status: 'available' | 'oncall') => {
     if (!user || user.status === status || (status === 'available' && user.status !== 'oncall')) return;
@@ -312,6 +314,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const callLead = useCallback(async (l: Lead) => {
     if (activeRef.current && activeRef.current.state !== 'ended') { toast('Finish the current call first', 'alert'); return; }
     if (activeRef.current) { setActive(null); callRef.current = null; } // a finished call still on screen gives way to the new one
+    recentRef.current.set(l.id, Date.now());
     try {
       setBusy(true);
       await api(`/leads/${l.id}/lock`, { method: 'POST' });

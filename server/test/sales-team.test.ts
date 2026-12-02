@@ -35,3 +35,27 @@ describe('sales', () => {
     expect(Number(latest.premium)).toBe(1234);
   });
 });
+
+describe('more than one policy per customer', () => {
+  it('adds a second policy to the same customer as its own sale', async () => {
+    const maya = await as(MAYA);
+    const lead = (await maya.post('/api/leads', { firstName: 'Multi', lastName: 'Policy', phone: freshPhone(), line: 'Auto', source: 'Referral' })).body;
+    const a = await maya.post(`/api/leads/${lead.id}/won`, { carrier: 'Progressive', line: 'Auto', premium: 900, policyNumber: `A-${Date.now()}`, effectiveDate: '2026-12-01' });
+    const b = await maya.post(`/api/leads/${lead.id}/won`, { carrier: 'Travelers', line: 'Home', premium: 1500, policyNumber: `H-${Date.now()}`, effectiveDate: '2026-12-01' });
+    expect([a.status, b.status]).toEqual([201, 201]);
+    expect(b.body.customer.id).toBe(a.body.customer.id);
+    const cust = (await maya.get(`/api/customers/${a.body.customer.id}`)).body;
+    expect(cust.policies.map((p: { line: string }) => p.line).sort()).toEqual(['Auto', 'Home']);
+  });
+});
+
+describe('edit lead', () => {
+  it('fixes the name, phone, line and source of a lead', async () => {
+    const maya = await as(MAYA);
+    const lead = (await maya.post('/api/leads', { firstName: 'Unknown', lastName: '-', phone: freshPhone(), line: 'Auto', source: 'Next Call Club' })).body;
+    const r = await maya.patch(`/api/leads/${lead.id}`, { firstName: 'Jane', lastName: 'Doe', phone: '(651) 555-0199', line: 'Home', source: 'Referral' });
+    expect(r.status).toBe(200);
+    expect([r.body.firstName, r.body.lastName, r.body.phone, r.body.line, r.body.type, r.body.source]).toEqual(['Jane', 'Doe', '(651) 555-0199', 'Home', 'personal', 'Referral']);
+    expect((await maya.patch(`/api/leads/${lead.id}`, { phone: '555' })).status).toBe(400);
+  });
+});

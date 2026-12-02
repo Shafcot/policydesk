@@ -149,6 +149,13 @@ const Patch = z.object({
   followUpAt: z.string().datetime().nullable().optional(),
   custom: z.record(z.string()).optional(),
   email: z.string().email().or(z.literal('')).optional(),
+  /** Edit lead: basic details. */
+  firstName: z.string().trim().min(1).max(80).optional(),
+  lastName: z.string().trim().max(80).optional(),
+  phone: z.string().trim().max(40).optional(),
+  company: z.string().trim().max(160).optional(),
+  line: z.enum(LINES).optional(),
+  source: z.string().trim().min(1).max(80).optional(),
   automation: z.string().nullable().optional(),
   /** Take over from the AI ('stopped') or hand back to it (null = AI may answer again). */
   aiStatus: z.enum(['stopped']).nullable().optional(),
@@ -166,6 +173,15 @@ leadsRouter.patch('/:id', ah<AuthedRequest>(async (req, res) => {
     if (body.followUpAt !== undefined) set.followUpAt = body.followUpAt ? new Date(body.followUpAt) : null;
     if (body.custom) set.custom = { ...lead.custom, ...body.custom };
     if (body.email !== undefined) set.email = body.email || null;
+    if (body.firstName !== undefined) set.firstName = body.firstName;
+    if (body.lastName !== undefined) set.lastName = body.lastName || '-';
+    if (body.phone !== undefined) {
+      if (body.phone && body.phone.replace(/\D/g, '').length < 10) throw badRequest('Enter a full phone number with area code');
+      set.phone = body.phone;
+    }
+    if (body.company !== undefined) set.company = body.company || null;
+    if (body.line !== undefined) { set.line = body.line; set.type = lineType(body.line); }
+    if (body.source !== undefined) set.source = body.source;
     if (body.aiStatus !== undefined) { set.aiStatus = body.aiStatus; if (body.aiStatus === null) set.aiTurns = 0; }
     await tx.update(leads).set(set).where(eq(leads.id, lead.id));
     if (body.automation === null) await stopRuns(tx, lead.id, 'manual');
@@ -252,8 +268,9 @@ leadsRouter.get('/queue/mine', ah<AuthedRequest>(async (req, res) => {
   const mine = req.query.mine === '1' || req.query.mine === 'true';
   const me = req.user.id, recent = Date.now() - 15 * 60e3;
   const rows = (await db.select().from(leads).where(and(viewScope(req.user), ...(mine ? [eq(leads.agentId, req.user.id)] : []), isNull(leads.badReason), sql`${leads.phone} <> ''`, inArray(leads.stage, ['new', 'attempted', 'followup', 'ready', 'quoted', 'requote']))))
-    // Skip leads a teammate is on a call with, or called in the last 15 minutes, so two people don't ring the same person.
-    .filter((l) => (!l.lockedById || l.lockedById === me) && (l.lastCallById === me || !l.lastCallById || !l.lastAttemptAt || +l.lastAttemptAt < recent));
+    // Skip leads someone is on a call with, or that anyone (the user included) called in the last 15 minutes,
+    // so nobody rings the same person twice in a row.
+    .filter((l) => (!l.lockedById || l.lockedById === me) && (!l.lastAttemptAt || +l.lastAttemptAt < recent));
   const q: { bucket: string; lead: typeof rows[number] }[] = [];
   rows.filter((l) => l.stage === 'new' && l.attempts < st.attemptsDay1).sort((a, b) => +b.createdAt - +a.createdAt).forEach((lead) => q.push({ bucket: 'new', lead }));
   rows.filter((l) => l.stage === 'followup' && l.callbackRequested && l.followUpAt && +l.followUpAt <= +eod).sort((a, b) => +a.followUpAt! - +b.followUpAt!).forEach((lead) => q.push({ bucket: 'callback', lead }));

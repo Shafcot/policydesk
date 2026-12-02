@@ -205,7 +205,11 @@ webhooks.post('/leads/:key', json, form, text, ah(async (req, res) => {
   const src = await db.query.leadSources.findFirst({ where: eq(leadSources.webhookKey, String(req.params.key)) });
   if (!src) return res.status(404).json({ error: 'Unknown source key' });
   // Fields may come in the body (JSON or form) or in the URL's query string; the body wins.
-  const r = await intake(src.agencyId, src.name, fromFields({ ...(req.query as Record<string, unknown>), ...anyBody(req.body) }));
+  const raw = { ...(req.query as Record<string, unknown>), ...anyBody(req.body) };
+  const l = fromFields(raw);
+  // No name in the payload: keep everything the vendor sent on the lead, so it's clear what they're sending.
+  const note = l.firstName ? undefined : `${src.name} sent no name with this lead. Everything they sent:\n${Object.entries(flattenPayload(raw).paths).map(([k, v]) => `${k}: ${v}`).join('\n').slice(0, 3000) || '(nothing)'}`;
+  const r = await intake(src.agencyId, src.name, l, { note });
   if (!r.ok) return res.status(400).json({ error: `Lead rejected: ${r.reason}` });
   res.status(r.duplicate ? 200 : 201).json({ ok: true, duplicate: !!r.duplicate });
 }));

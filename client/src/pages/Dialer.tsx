@@ -176,7 +176,7 @@ export function Dialer() {
           <CallControls compact={false} keysOpen />
           {a.state === 'ended' && <div className="row"><button className="btn" onClick={() => { setPad(false); }}>Close</button><small className="muted">Log the call result on the Dialer page.</small></div>}
         </div>
-          : <DialPad busy={padBusy} error={padErr} onCall={(n) => void dial(n)} callingFrom={c.voiceReady ? me.twilioNumber ?? null : undefined} />}
+          : <DialPad busy={padBusy} error={padErr} onCall={(n) => void dial(n)} onCallLead={(l) => void c.callLead(l)} callingFrom={c.voiceReady ? me.twilioNumber ?? null : undefined} />}
         {!c.voiceReady && <p className="help" style={{ textAlign: 'center', marginTop: 8 }}>Browser calling isn’t connected yet. You’ll dial from your own phone and the call is timed here.</p>}
       </Modal>}
       {saveLead && a && <NewLeadModal initial={{ phone: pretty(a.number) }} assignToMe note="The lead is added to your leads. Then pick the call result to log this call."
