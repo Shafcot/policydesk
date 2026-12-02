@@ -23,7 +23,7 @@ export function attachRealtime(server: HttpServer) {
   io.on('connection', (socket) => {
     const u = socket.data.user as { id: string; agencyId: string; role: string };
     socket.join(`user:${u.id}`);
-    if (u.role === 'admin') socket.join(`admins:${u.agencyId}`);
+    socket.join(`admins:${u.agencyId}`); // everyone sees team-wide live updates (live calls, intake)
   });
 }
 

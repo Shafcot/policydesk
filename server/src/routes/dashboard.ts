@@ -4,9 +4,9 @@ import { db } from '../db/client.js';
 import { appointments, calls, customers, leads, policies, sales, users } from '../db/schema.js';
 import { STAGES } from '../domain.js';
 import { ah } from '../lib/http.js';
-import type { AuthedRequest } from '../middleware/auth.js';
+import { isManager, type AuthedRequest } from '../middleware/auth.js';
 import { callsTodayByUser, getSettings } from '../services/rules.js';
-import { leadScope } from '../services/scope.js';
+import { leadScope, viewScope } from '../services/scope.js';
 import { dayAndWeekStart, targetPeriod } from '../services/hours.js';
 
 export const dashboardRouter = Router();
@@ -28,13 +28,13 @@ export async function callActivity(agencyId: string, since: { today: Date; week:
 }
 
 dashboardRouter.get('/', ah<AuthedRequest>(async (req, res) => {
-  const u = req.user, admin = u.role === 'admin', agencyId = u.agencyId;
+  const u = req.user, admin = isManager(u), agencyId = u.agencyId;
   const st = await getSettings(agencyId);
   const period = targetPeriod(st);
   const { today: dayStart, week: weekStart } = dayAndWeekStart(st.timezone);
   const dayEnd = new Date(dayStart.getTime() + 864e5);
   const since30 = new Date(Date.now() - 30 * 864e5);
-  const scope = leadScope(u);
+  const scope = admin ? viewScope(u) : leadScope(u);
   const saleScope = admin ? eq(sales.agencyId, agencyId) : and(eq(sales.agencyId, agencyId), eq(sales.agentId, u.id))!;
 
   const [stageRows, newLeads, contacted, quotedCalls, salesMonth, allLeads, wonLeads] = await Promise.all([
@@ -87,8 +87,8 @@ dashboardRouter.get('/', ah<AuthedRequest>(async (req, res) => {
     target: { team: st.teamTarget, achieved: teamRevenue },
     period: { label: period.label, daysLeft: period.daysLeft, start: period.start, end: period.end },
     activity: admin ? team.map((a) => ({ id: a.id, name: a.name, status: a.status, ...act(a.id) })) : null,
-    myActivity: admin ? null : act(u.id),
-    myTarget: admin ? null : { target: u.monthlyTarget, achieved: leaderboard.find((l) => l.id === u.id)?.premium ?? 0, sold: leaderboard.find((l) => l.id === u.id)?.sold ?? 0 },
+    myActivity: act(u.id),
+    myTarget: u.role === 'admin' ? null : { target: u.monthlyTarget, achieved: leaderboard.find((l) => l.id === u.id)?.premium ?? 0, sold: leaderboard.find((l) => l.id === u.id)?.sold ?? 0 },
     leaderboard: admin ? leaderboard : null,
     today: todayAppts.map((r) => ({ ...r.a, leadName: `${r.firstName} ${r.lastName}`, line: r.line, phone: r.phone, agentName: r.agentName })),
     renewals: renewals.map((r) => ({ ...r.p, customerName: r.customerName })),

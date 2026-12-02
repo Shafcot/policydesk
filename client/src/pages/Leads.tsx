@@ -28,7 +28,7 @@ function exportCsv(rows: Lead[], team: Map<string, string>) {
 }
 
 export function Leads() {
-  const { isAdmin } = useMe();
+  const { isAdmin, isSuperAdmin } = useMe();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') === 'intake' ? 'intake' : 'all';
   // ?bad=<reason> opens the list already filtered (links from the Bad leads report).
@@ -101,7 +101,7 @@ export function Leads() {
           <select value="" onChange={(e) => e.target.value && bulk.mutate({ stage: e.target.value as Stage })} aria-label="Change stage"><option value="">Change stage…</option>{STAGES.filter((s) => s.k !== 'won').map((s) => <option key={s.k} value={s.k}>{s.n}</option>)}</select>
           <select value="" onChange={(e) => { const v = e.target.value; if (!v) return; if (v === 'clear') bulk.mutate({ badReason: null }); else if (!isBlockingBad(v as BadReason) || window.confirm(`Mark ${sel.size} leads as ${BAD[v as BadReason].n}? Calls, texts and emails to them will be blocked.`)) bulk.mutate({ badReason: v as BadReason }); }} aria-label="Mark as bad lead"><option value="">Mark as bad…</option>{BAD_REASONS.map((r) => <option key={r.k} value={r.k}>{r.n}</option>)}<option value="clear">Clear bad-lead flag</option></select>
           <button className="btn sm" onClick={() => exportCsv(rows.filter((r) => sel.has(r.id)), names)}><Icon name="download" className="sm" />Export</button>
-          <button className="btn sm danger" onClick={() => setDeleting(true)}><Icon name="trash" className="sm" />Delete</button>
+          {isSuperAdmin && <button className="btn sm danger" onClick={() => setDeleting(true)}><Icon name="trash" className="sm" />Delete</button>}
           <button className="btn sm" onClick={() => setSel(new Set())}>Clear</button>
         </div>
       )}
@@ -110,7 +110,7 @@ export function Leads() {
       <div className="panel"><div className="tbl-wrap"><table className="tbl">
         <thead><tr>
           {isAdmin && <th style={{ width: 36 }}><input type="checkbox" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(rows.map((r) => r.id)))} aria-label="Select all" /></th>}
-          <th>Lead</th><th>Stage</th><th>Source</th><th>Line</th><th>Agent</th><th>{tab === 'intake' ? 'Received' : 'Last contact'}</th><th>Follow-up</th><th>Flags</th>{isAdmin && <th aria-label="Actions" />}
+          <th>Lead</th><th>Stage</th><th>Source</th><th>Line</th><th>Agent</th><th>{tab === 'intake' ? 'Received' : 'Last contact'}</th><th>Follow-up</th><th>Flags</th>{isSuperAdmin && <th aria-label="Actions" />}
         </tr></thead>
         <tbody>
           {rows.map((l) => {
@@ -132,7 +132,7 @@ export function Leads() {
                 <td className="muted">{tab === 'intake' ? ago(l.createdAt) : ago(l.lastContactAt)}</td>
                 <td style={overdue ? { color: 'var(--bad)', fontWeight: 600 } : undefined} className={overdue ? '' : 'muted'}>{['won', 'lost', 'recycled'].includes(l.stage) ? '—' : fdt(l.followUpAt)}</td>
                 <td><div className="row" style={{ gap: 4 }}>{l.badReason && <Pill color={BAD[l.badReason].c}>{BAD[l.badReason].n}</Pill>}{(l.flags ?? []).map((x) => <Pill key={x} color="--warn">{x === 'duplicate' ? 'Duplicate' : x === 'missing_phone' ? 'No phone' : 'No email'}</Pill>)}</div></td>
-                {isAdmin && <td className="r" onClick={(e) => e.stopPropagation()}><button className="icon-btn sm danger-icon" onClick={() => setDeleteOne({ id: l.id, name: fullName(l) })} aria-label={`Delete ${fullName(l)}`} title="Delete lead"><Icon name="trash" className="sm" /></button></td>}
+                {isSuperAdmin && <td className="r" onClick={(e) => e.stopPropagation()}><button className="icon-btn sm danger-icon" onClick={() => setDeleteOne({ id: l.id, name: fullName(l) })} aria-label={`Delete ${fullName(l)}`} title="Delete lead"><Icon name="trash" className="sm" /></button></td>}
               </tr>
             );
           })}

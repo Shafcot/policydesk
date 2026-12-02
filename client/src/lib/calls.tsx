@@ -19,7 +19,7 @@ import { useToast } from './toast';
 import { usePublicSettings } from './hooks';
 
 export type CallState = 'ringing' | 'connected' | 'ended' | 'manual';
-export type Transfer = { mode: 'warm' | 'blind'; label: string; state: 'ringing' | 'joined' | 'handoff' | 'failed' } | null;
+export type Transfer = { mode: 'warm' | 'blind' | 'add'; label: string; state: 'ringing' | 'joined' | 'handoff' | 'failed' } | null;
 export type ActiveCall = {
   lead: Lead | null;
   /** E.164 for typed / inbound numbers; the lead's phone otherwise. */
@@ -74,7 +74,7 @@ type Ctx = {
   attachLead: (l: Lead) => void;
   dismiss: () => void;
   endManual: () => void;
-  transfer: (mode: 'warm' | 'blind', target: { userId?: string; number?: string }) => Promise<void>;
+  transfer: (mode: 'warm' | 'blind' | 'add', target: { userId?: string; number?: string }) => Promise<void>;
   completeTransfer: () => Promise<void>;
   cancelTransfer: () => Promise<void>;
   listen: (liveCallId: string, mode: 'listen' | 'whisper', label: string) => Promise<void>;
@@ -383,9 +383,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const dismiss = useCallback(() => reset(), [reset]);
 
   /* ---- transfers ---- */
-  const transfer = useCallback(async (mode: 'warm' | 'blind', target: { userId?: string; number?: string }) => {
+  const transfer = useCallback(async (mode: 'warm' | 'blind' | 'add', target: { userId?: string; number?: string }) => {
     const a = activeRef.current;
     const s = rcCall.current;
+    if (s && a && mode === 'add') { toast('Adding someone to the call works on Twilio calls', 'alert'); return; }
     if (s && a) {
       // RingCentral: transfer to a phone number, or to a teammate's own number.
       let to = target.number ?? null, label = target.number ?? '';

@@ -6,7 +6,7 @@ import { appointments, calls, customers, leads, liveCalls, messages, notes, poli
 import { BAD_REASONS, CALL_RESULTS, LINES, STAGES, lineType } from '../domain.js';
 import { markBad } from '../services/badleads.js';
 import { ah, badRequest, forbidden } from '../lib/http.js';
-import { requireAdmin, type AuthedRequest } from '../middleware/auth.js';
+import { isManager, requireAdmin, type AuthedRequest } from '../middleware/auth.js';
 import { assertCanCall, getViewableLead, getVisibleLead, leadScope, viewScope } from '../services/scope.js';
 import { getSettings, notify, pickAgent, recordCall, setStage } from '../services/rules.js';
 import { fire, stopRuns } from '../services/automation.js';
@@ -162,7 +162,7 @@ leadsRouter.patch('/:id', ah<AuthedRequest>(async (req, res) => {
     await tx.update(leads).set(set).where(eq(leads.id, lead.id));
     if (body.automation === null) await stopRuns(tx, lead.id, 'manual');
     if (body.badReason !== undefined) {
-      if (body.badReason === null && lead.badReason && req.user.role !== 'admin') throw forbidden('Only the Super Admin can clear a bad-lead flag');
+      if (body.badReason === null && lead.badReason && !isManager(req.user)) throw forbidden('Only the Super Admin can clear a bad-lead flag');
       await markBad(tx, { ...lead, ...set } as typeof lead, body.badReason, { id: req.user.id, name: req.user.name });
     }
     if (body.stage) await setStage(tx, lead, body.stage, { id: req.user.id, name: req.user.name });
@@ -188,7 +188,7 @@ leadsRouter.post('/delete', requireAdmin, ah<AuthedRequest>(async (req, res) => 
   res.json({ deleted: gone.length });
 }));
 
-leadsRouter.post('/bulk', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+leadsRouter.post('/bulk', ah<AuthedRequest>(async (req, res) => {
   const body = z.object({ ids: z.array(z.string().uuid()).min(1).max(500), agentId: z.string().uuid().optional(), stage: z.enum(STAGES).optional(), badReason: z.enum(BAD_REASONS).nullable().optional() }).parse(req.body);
   if (body.stage === 'won') throw badRequest('Won leads need a policy; mark them won one at a time');
   const rows = await db.query.leads.findMany({ where: and(inArray(leads.id, body.ids), eq(leads.agencyId, req.user.agencyId)) });
@@ -253,7 +253,7 @@ leadsRouter.get('/queue/mine', ah<AuthedRequest>(async (req, res) => {
  * Spreadsheet import (SOW 7: leads from the old CRM / vendors). Rows are mapped to these fields in the browser.
  * Duplicates (same phone as an existing lead) are skipped and reported. Imported leads don't start automations unless asked.
  */
-leadsRouter.post('/import', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+leadsRouter.post('/import', ah<AuthedRequest>(async (req, res) => {
   const Row = z.object({
     firstName: z.string().max(80).optional(), lastName: z.string().max(80).optional(), name: z.string().max(160).optional(),
     phone: z.string().max(40).optional(), email: z.string().max(200).optional(), company: z.string().max(160).optional(),
@@ -320,7 +320,7 @@ leadsRouter.post('/import', requireAdmin, ah<AuthedRequest>(async (req, res) => 
  * Adds notes to leads that are already in Bliss, matched by their exact phone number (data migrations, e.g. the
  * call/note history from the old CRM after its leads were imported). Unmatched items are counted, not created.
  */
-leadsRouter.post('/notes/bulk', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+leadsRouter.post('/notes/bulk', ah<AuthedRequest>(async (req, res) => {
   const b = z.object({ items: z.array(z.object({ phone: z.string().min(1).max(40), body: z.string().min(1).max(30000) })).min(1).max(2000) }).parse(req.body);
   const phones = [...new Set(b.items.map((i) => i.phone.trim()))];
   const found = await db.select({ id: leads.id, phone: leads.phone, createdAt: leads.createdAt }).from(leads)

@@ -4,6 +4,7 @@ import { api, ApiError } from '../lib/api';
 import { LINES, STAGES } from '../lib/domain';
 import { fdateY, fdt, toLocalInput } from '../lib/format';
 import { useToast } from '../lib/toast';
+import { useMe } from '../lib/auth';
 import { Icon } from '../components/Icon';
 import { Loading, Modal, PageHead, Pill } from '../components/ui';
 
@@ -58,6 +59,7 @@ export function Campaigns() {
 }
 
 function EditModal({ c, onClose }: { c: Campaign | null; onClose: () => void }) {
+  const { isSuperAdmin } = useMe();
   const qc = useQueryClient();
   const toast = useToast();
   const [f, setF] = useState({ name: c?.name ?? '', body: c?.body ?? '', date: c?.holidayDate ? `2026-${c.holidayDate}` : '' });
@@ -72,7 +74,7 @@ function EditModal({ c, onClose }: { c: Campaign | null; onClose: () => void }) 
   const isHoliday = !c || c.kind === 'holiday';
   return (
     <Modal title={c ? `Edit ${c.name}` : 'New holiday message'} onClose={onClose}
-      footer={<>{c?.kind === 'holiday' && <button className="btn danger" onClick={() => del.mutate()}>Delete</button>}<button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!f.name || !f.body || (isHoliday && !f.date)} onClick={() => save.mutate()}>Save</button></>}>
+      footer={<>{c?.kind === 'holiday' && isSuperAdmin && <button className="btn danger" onClick={() => del.mutate()}>Delete</button>}<button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!f.name || !f.body || (isHoliday && !f.date)} onClick={() => save.mutate()}>Save</button></>}>
       <div className="form-grid">
         <div className="field"><label htmlFor="c-name">Name</label><input id="c-name" className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
         {isHoliday && <div className="field"><label htmlFor="c-date">Date (every year)</label><input id="c-date" className="input" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></div>}

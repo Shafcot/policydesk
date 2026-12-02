@@ -31,17 +31,23 @@ describe('permissions', () => {
     await db.update(leads).set({ agentId: daniel }).where(eq(leads.id, other!.id));
   });
 
-  it('still keeps deleting leads, imports and bulk changes for the Super Admin', async () => {
+  it('keeps deleting with the Super Admin', async () => {
     const m = await as(MAYA);
     expect((await m.post('/api/leads/delete', { ids: [] })).status).toBe(403);
-    expect((await m.post('/api/leads/bulk', { ids: [], action: 'assign' })).status).toBe(403);
+    expect((await m.delete('/api/messages/00000000-0000-0000-0000-000000000000')).status).toBe(403);
   });
 
   it('keeps admin routes away from agents', async () => {
     const a = await as(MAYA);
-    expect((await a.get('/api/admin/settings')).status).toBe(403);
-    expect((await a.get('/api/automations')).status).toBe(403);
+    // agents get settings and automations like the Super Admin, but not inviting, roles or integrations
+    expect((await a.get('/api/admin/settings')).status).toBe(200);
+    expect((await a.get('/api/automations')).status).toBe(200);
     expect((await a.post('/api/admin/users/invite', { name: 'X', email: 'x@example.com', role: 'admin' })).status).toBe(403);
+    expect((await a.get('/api/admin/integrations/keys')).status).toBe(403);
+    expect((await a.get('/api/admin/numbers')).status).toBe(403);
+    const daniel = (await a.get('/api/users')).body.find((u: { email?: string }) => u.email === DANIEL);
+    expect((await a.patch(`/api/admin/users/${daniel.id}`, { role: 'admin' })).status).toBe(403);
+    expect((await a.patch(`/api/admin/users/${daniel.id}`, { maxCallsPerDay: 120 })).status).toBe(200);
   });
 
   it('hides lead-source webhook keys from agents', async () => {

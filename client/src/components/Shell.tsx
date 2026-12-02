@@ -30,8 +30,8 @@ const NAV: [string, NavItem[]][] = [
     { to: '/inbox', label: 'Inbox', icon: 'inbox' },
   ]],
   ['Growth', [
-    { to: '/automations', label: 'Automations', icon: 'zap', admin: true },
-    { to: '/campaigns', label: 'Campaigns', icon: 'megaphone', admin: true },
+    { to: '/automations', label: 'Automations', icon: 'zap' },
+    { to: '/campaigns', label: 'Campaigns', icon: 'megaphone' },
   ]],
   ['Book of business', [
     { to: '/customers', label: 'Customers & policies', icon: 'shield' },
@@ -40,10 +40,10 @@ const NAV: [string, NavItem[]][] = [
     { to: '/reports', label: 'Reports', icon: 'chart' },
   ]],
   ['Admin', [
-    { to: '/users', label: 'Users', icon: 'userplus', admin: true },
+    { to: '/users', label: 'Users', icon: 'userplus' },
     { to: '/numbers', label: 'Phone numbers', icon: 'phone', admin: true },
-    { to: '/bad-leads', label: 'Bad leads', icon: 'flag', admin: true },
-    { to: '/settings', label: 'Settings', icon: 'sliders', admin: true },
+    { to: '/bad-leads', label: 'Bad leads', icon: 'flag' },
+    { to: '/settings', label: 'Settings', icon: 'sliders' },
   ]],
 ];
 
@@ -51,7 +51,7 @@ export function Shell() {
   const { agency } = useAuth();
   useTeam();
   useLiveUpdates(true);
-  const { isAdmin } = useMe();
+  const { isSuperAdmin: isAdmin } = useMe();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
   useEffect(() => setOpen(false), [loc.pathname]);
@@ -90,7 +90,7 @@ export function Shell() {
 }
 
 function TopBar({ onMenu }: { onMenu: () => void }) {
-  const { me, isAdmin } = useMe();
+  const { me, isSuperAdmin: isAdmin } = useMe();
   const { logout, setUser } = useAuth();
   const toast = useToast();
   const qc = useQueryClient();

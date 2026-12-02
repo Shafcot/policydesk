@@ -3,11 +3,13 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
 import { useToast } from '../lib/toast';
+import { useMe } from '../lib/auth';
 
-export function DeleteEntry({ path, what, leadId }: { path: string; what: string; leadId?: string }) {
+export function DeleteEntry({ path, what, leadId, sep }: { path: string; what: string; leadId?: string; sep?: boolean }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [ask, setAsk] = useState(false);
+  const { isSuperAdmin } = useMe();
   const del = useMutation({
     mutationFn: () => api(path, { method: 'DELETE' }),
     onSuccess: () => {
@@ -17,9 +19,10 @@ export function DeleteEntry({ path, what, leadId }: { path: string; what: string
     },
     onError: (e) => { setAsk(false); toast(e instanceof ApiError ? e.message : `Couldn’t delete the ${what}`, 'alert'); },
   });
-  if (!ask) return <button type="button" className="del-entry" onClick={() => setAsk(true)} aria-label={`Delete this ${what}`}>Delete</button>;
+  if (!isSuperAdmin) return null;
+  if (!ask) return <>{sep ? ' · ' : ''}<button type="button" className="del-entry" onClick={() => setAsk(true)} aria-label={`Delete this ${what}`}>Delete</button></>;
   return (
-    <span className="del-entry-ask">Delete this {what}?{' '}
+    <span className="del-entry-ask">{sep ? ' · ' : ''}Delete this {what}?{' '}
       <button type="button" className="del-entry danger" disabled={del.isPending} onClick={() => del.mutate()}>Yes, delete</button>{' '}
       <button type="button" className="del-entry" onClick={() => setAsk(false)}>Cancel</button>
     </span>

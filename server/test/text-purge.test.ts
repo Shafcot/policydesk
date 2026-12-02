@@ -17,8 +17,8 @@ describe('find and remove a word everywhere', () => {
     expect(await db.query.messages.findFirst({ where: eq(messages.id, m.id) })).toBeUndefined();
   });
 
-  it('is Super Admin only', async () => {
-    expect((await (await as(MAYA)).get('/api/admin/text-search?q=zorblax')).status).toBe(403);
+  it('removing is Super Admin only', async () => {
+    expect((await (await as(MAYA)).post('/api/admin/text-purge', { q: 'zorblax' })).status).toBe(403);
   });
 });
 

@@ -16,17 +16,17 @@ export const callName = (a: Pick<ActiveCall, 'lead' | 'number'>) => (a.lead ? fu
 
 export function stateText(a: ActiveCall) {
   if (a.handedOff) return 'Transferred. Log the result';
-  if (a.transfer?.state === 'ringing') return `${a.transfer.mode === 'warm' ? 'Calling' : 'Transferring to'} ${a.transfer.label}…`;
-  if (a.transfer?.state === 'joined') return `On a 3-way call with ${a.transfer.label}`;
+  if (a.transfer?.state === 'ringing') return `${a.transfer.mode === 'add' ? 'Adding' : a.transfer.mode === 'warm' ? 'Calling' : 'Transferring to'} ${a.transfer.label}…`;
+  if (a.transfer?.state === 'joined') return a.transfer.mode === 'add' ? `Conference call with ${a.transfer.label}` : `On a 3-way call with ${a.transfer.label}`;
   return { ringing: a.direction === 'in' ? 'Connecting…' : 'Ringing…', connected: 'Connected', ended: 'Call ended', manual: 'Dial from your phone' }[a.state];
 }
 
 /** Mute / keypad / transfer / hang up (and transfer complete/cancel). Used in the call bar and the dialer. */
-export function CallControls({ compact }: { compact?: boolean }) {
+export function CallControls({ compact, keysOpen }: { compact?: boolean; keysOpen?: boolean }) {
   const c = useCalls();
   const a = c.active;
-  const [keys, setKeys] = useState(false);
-  const [xfer, setXfer] = useState(false);
+  const [keys, setKeys] = useState(!!keysOpen);
+  const [xfer, setXfer] = useState<false | 'warm' | 'add'>(false);
   if (!a) return null;
   const live = a.live && a.state !== 'ended';
   return (
@@ -37,44 +37,48 @@ export function CallControls({ compact }: { compact?: boolean }) {
           <button className="btn danger" onClick={c.hangUp}><Icon name="hang" className="sm" />Hang up</button>
           <button className="btn" onClick={c.toggleMute} aria-pressed={c.muted}>{c.muted ? 'Unmute' : 'Mute'}</button>
           {a.state === 'connected' && <button className={`btn ${keys ? 'primary' : ''}`} onClick={() => setKeys(!keys)} aria-pressed={keys}><Icon name="grid" className="sm" />Keypad</button>}
-          {a.state === 'connected' && !a.transfer && <button className="btn" onClick={() => setXfer(true)}><Icon name="users" className="sm" />Transfer</button>}
+          {a.state === 'connected' && !a.transfer && <button className="btn" onClick={() => setXfer('add')}><Icon name="userplus" className="sm" />Add to call</button>}
+          {a.state === 'connected' && !a.transfer && <button className="btn" onClick={() => setXfer('warm')}><Icon name="users" className="sm" />Transfer</button>}
           {a.transfer?.state === 'joined' && a.transfer.mode === 'warm' && <button className="btn primary" onClick={c.completeTransfer}>Complete transfer</button>}
           {a.transfer && a.transfer.mode === 'warm' && <button className="btn ghost" onClick={c.cancelTransfer}>Cancel transfer</button>}
+          {a.transfer && a.transfer.mode === 'add' && <button className="btn ghost" onClick={c.cancelTransfer}>{a.transfer.state === 'joined' ? `Remove ${a.transfer.label}` : 'Cancel'}</button>}
         </>}
         {a.state === 'ended' && !a.handedOff && <button className="btn" onClick={c.redial}><Icon name="phone" className="sm" />Call again</button>}
       </div>
       {keys && a.state === 'connected' && <Keypad compact={compact ?? true} onKey={c.sendDigits} />}
-      {xfer && <TransferModal onClose={() => setXfer(false)} />}
+      {xfer && <TransferModal initial={xfer} onClose={() => setXfer(false)} />}
     </>
   );
 }
 
-/** Pick an agent, a saved contact or a number, then warm (stay on) or blind (drop off). */
-export function TransferModal({ onClose }: { onClose: () => void }) {
+/** Pick an agent, a saved contact or a number, then add them (everyone stays), warm (stay on, then hand over) or blind (drop off). */
+export function TransferModal({ onClose, initial = 'warm' }: { onClose: () => void; initial?: 'warm' | 'blind' | 'add' }) {
   const c = useCalls();
-  const [mode, setMode] = useState<'warm' | 'blind'>('warm');
+  const [mode, setMode] = useState<'warm' | 'blind' | 'add'>(initial);
+  const verb = mode === 'add' ? 'Add' : 'Transfer';
   const [number, setNumber] = useState('');
   const t = useQuery({ queryKey: ['transfer-targets'], queryFn: () => api<{ users: { id: string; name: string; role: string; status: string }[]; contacts: { id: string; name: string; phone: string }[] }>('/calls/transfer-targets') });
   const go = async (target: { userId?: string; number?: string }) => { await c.transfer(mode, target); onClose(); };
   const order = { available: 0, oncall: 1, offline: 2 } as Record<string, number>;
   return (
-    <Modal title="Transfer call" onClose={onClose}>
-      <div className="choice2" role="radiogroup" aria-label="Transfer type">
+    <Modal title={mode === 'add' ? 'Add to call' : 'Transfer call'} onClose={onClose}>
+      <div className="choice2" role="radiogroup" aria-label="Transfer type" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+        <button role="radio" aria-checked={mode === 'add'} className={mode === 'add' ? 'on' : ''} onClick={() => setMode('add')}><b>Add to call</b><small>A conference: everyone stays on the line</small></button>
         <button role="radio" aria-checked={mode === 'warm'} className={mode === 'warm' ? 'on' : ''} onClick={() => setMode('warm')}><b>Warm</b><small>You stay on the line and introduce them</small></button>
         <button role="radio" aria-checked={mode === 'blind'} className={mode === 'blind' ? 'on' : ''} onClick={() => setMode('blind')}><b>Blind</b><small>Transfer and drop off right away</small></button>
       </div>
       <div className="eyebrow">Team</div>
       <div className="list">{(t.data?.users ?? []).slice().sort((x, y) => (order[x.status] ?? 3) - (order[y.status] ?? 3)).map((u) => (
         <div className="li" key={u.id}><span className={`dot ${u.status}`} /><div className="grow"><b>{u.name}</b><small>{u.role === 'admin' ? 'Super Admin' : 'Agent'} · {{ available: 'Available', oncall: 'On a call', offline: 'Offline' }[u.status]}</small></div>
-          <button className="btn sm" disabled={u.status === 'offline'} onClick={() => go({ userId: u.id })}>Transfer</button></div>
+          <button className="btn sm" disabled={u.status === 'offline'} onClick={() => go({ userId: u.id })}>{verb}</button></div>
       ))}{t.data && !t.data.users.length && <p className="muted">No teammates yet.</p>}</div>
       {(t.data?.contacts.length ?? 0) > 0 && <><div className="eyebrow">Saved contacts</div><div className="list">{t.data!.contacts.map((x) => (
-        <div className="li" key={x.id}><div className="grow"><b>{x.name}</b><small className="mono">{pretty(x.phone)}</small></div><button className="btn sm" onClick={() => go({ number: x.phone })}>Transfer</button></div>
+        <div className="li" key={x.id}><div className="grow"><b>{x.name}</b><small className="mono">{pretty(x.phone)}</small></div><button className="btn sm" onClick={() => go({ number: x.phone })}>{verb}</button></div>
       ))}</div></>}
       <div className="eyebrow">Any number</div>
       <form className="row" onSubmit={(e) => { e.preventDefault(); if (number.replace(/\D/g, '').length >= 10) void go({ number }); }}>
-        <input className="input mono" style={{ flex: 1 }} inputMode="tel" placeholder="(512) 555-0100" value={number} onChange={(e) => setNumber(e.target.value)} aria-label="Transfer to number" />
-        <button className="btn" disabled={number.replace(/\D/g, '').length < 10}>Transfer</button>
+        <input className="input mono" style={{ flex: 1 }} inputMode="tel" placeholder="(512) 555-0100" value={number} onChange={(e) => setNumber(e.target.value)} aria-label="Phone number" />
+        <button className="btn" disabled={number.replace(/\D/g, '').length < 10}>{verb}</button>
       </form>
     </Modal>
   );

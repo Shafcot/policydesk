@@ -24,7 +24,7 @@ const LABEL = { new: 'New lead', callback: 'Call-back', followup: 'Follow-up', r
  * and the app times the call. The call itself lives in the app-wide call manager (see lib/calls.tsx).
  */
 export function Dialer() {
-  const { me, isAdmin } = useMe();
+  const { me, isAdmin, isSuperAdmin } = useMe();
   const c = useCalls();
   const openLead = useOpenLead();
   const settings = usePublicSettings();
@@ -57,7 +57,8 @@ export function Dialer() {
   const st = settings.data;
   const calls = dash.data?.callsToday ?? 0;
   const items = c.queue;
-  const dial = async (n: string) => { setPadBusy(true); setPadErr(''); const e = await c.callNumber(n); setPadBusy(false); if (e) setPadErr(e); else setPad(false); };
+  // The dial pad stays open once the call starts and becomes the call screen (hang up, keypad, add to call).
+  const dial = async (n: string) => { setPadBusy(true); setPadErr(''); const e = await c.callNumber(n); setPadBusy(false); if (e) setPadErr(e); };
   const lead = a?.lead ?? null;
   return (
     <>
@@ -79,7 +80,7 @@ export function Dialer() {
                     {c.nextIn != null && <button className="btn accent lg" onClick={c.callNextNow}><Icon name="phone" className="sm" />Call now</button>}
                     <button className="btn lg" onClick={() => c.setAuto(false)}><Icon name="pause" className="sm" />Pause dialing</button></div>
                   : <button className="btn accent lg" disabled={!items.length} onClick={() => c.setAuto(true)}><Icon name="play" className="sm fill" />Start dialing · {items.length} in queue</button>}
-                {!isAdmin && <div style={{ width: 'min(360px,100%)' }}><div className="row between"><small className="muted">Calls today</small><small className="num">{calls} · min {me.minCallsPerDay} · max {me.maxCallsPerDay}</small></div><Bar value={pct(calls, me.maxCallsPerDay)} /></div>}
+                {!isSuperAdmin && <div style={{ width: 'min(360px,100%)' }}><div className="row between"><small className="muted">Calls today</small><small className="num">{calls} · min {me.minCallsPerDay} · max {me.maxCallsPerDay}</small></div><Bar value={pct(calls, me.maxCallsPerDay)} /></div>}
                 {c.voiceReady && <small className="help">Calling from {me.twilioNumber ? pretty(me.twilioNumber) : 'the agency’s default number'}</small>}
               </div>
             ) : (
@@ -158,8 +159,16 @@ export function Dialer() {
         </section>
       </div>
       {speed && <SpeedDial onClose={() => setSpeed(false)} onCall={(l) => { setSpeed(false); if (!a) void c.callLead(l); }} onDial={(n) => { setSpeed(false); if (!a) void dial(n); }} />}
-      {pad && <Modal title="Dial pad" onClose={() => setPad(false)}>
-        <DialPad busy={padBusy} error={padErr} onCall={(n) => void dial(n)} callingFrom={c.voiceReady ? me.twilioNumber ?? null : undefined} />
+      {pad && <Modal title={a ? callName(a) : 'Dial pad'} onClose={() => setPad(false)}>
+        {a ? <div className="stack" style={{ gap: 12 }}>
+          <div className="row between">
+            <div className={`call-state ${a.state === 'connected' ? 'connected' : ''}`}>{a.state !== 'ended' && <span className="pulse" />}{stateText(a)}{a.lead && a.state !== 'ended' && <span className="mono muted">{pretty(a.number)}</span>}</div>
+            <span className="call-timer">{dur(c.elapsed())}</span>
+          </div>
+          <CallControls compact={false} keysOpen />
+          {a.state === 'ended' && <div className="row"><button className="btn" onClick={() => { setPad(false); }}>Close</button><small className="muted">Log the call result on the Dialer page.</small></div>}
+        </div>
+          : <DialPad busy={padBusy} error={padErr} onCall={(n) => void dial(n)} callingFrom={c.voiceReady ? me.twilioNumber ?? null : undefined} />}
         {!c.voiceReady && <p className="help" style={{ textAlign: 'center', marginTop: 8 }}>Browser calling isn’t connected yet. You’ll dial from your own phone and the call is timed here.</p>}
       </Modal>}
       {saveLead && a && <NewLeadModal initial={{ phone: pretty(a.number) }} assignToMe note="The lead is added to your leads. Then pick the call result to log this call."

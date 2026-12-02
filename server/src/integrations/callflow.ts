@@ -116,7 +116,7 @@ callWebhooks.post('/voice', form, requireTwilioSignature, ah(async (req, res) =>
   // Admin listening in (muted) or whispering to the agent (only the agent hears).
   if (req.body.monitor) {
     const c = await live(String(req.body.monitor));
-    if (user.role !== 'admin' || !c || c.agencyId !== user.agencyId || c.status === 'ended') return refuse('That call has ended.');
+    if (!c || c.agencyId !== user.agencyId || c.status === 'ended') return refuse('That call has ended.');
     const whisper = req.body.mode === 'whisper' && c.agentCallSid;
     joinRoom(vr, c.id, { label: 'monitor', start: false, muted: !whisper, coach: whisper ? c.agentCallSid! : undefined, record: false });
     return xml(res, vr);
@@ -128,7 +128,7 @@ callWebhooks.post('/voice', form, requireTwilioSignature, ah(async (req, res) =>
   if (!req.body.leadId && !typed) return refuse('That phone number is not valid.');
   if (typed) lead = await leadByPhone(typed, user.agencyId);
   if (lead) {
-    const allowed = lead.agencyId === user.agencyId && (user.role === 'admin' || lead.agentId === user.id) && (!lead.lockedById || lead.lockedById === user.id);
+    const allowed = lead.agencyId === user.agencyId && (!lead.lockedById || lead.lockedById === user.id);
     if (!allowed) return refuse('You can’t call this lead. It belongs to another agent or is on another call.');
   }
   const to = typed ?? toE164(lead?.phone);
@@ -392,7 +392,8 @@ callWebhooks.post('/voicemail', form, requireTwilioSignature, ah(async (req, res
 /* ---------------- Transfers (called from the API) ---------------- */
 
 /** Starts a transfer: rings another agent's browser or any number into the room. Blind = the agent drops off now. */
-export async function startTransfer(c: Live, by: User, t: { mode: 'warm' | 'blind'; userId?: string; number?: string }) {
+/** Brings a third person onto the call: warm/blind transfers hand it over; 'add' makes a conference where everyone stays. */
+export async function startTransfer(c: Live, by: User, t: { mode: 'warm' | 'blind' | 'add'; userId?: string; number?: string }) {
   const target = t.userId ? await db.query.users.findFirst({ where: and(eq(users.id, t.userId), eq(users.agencyId, c.agencyId), eq(users.active, true)) }) : null;
   if (t.userId && !target) throw new Error('That user can’t take calls');
   const number = t.number ? toE164(t.number) : null;
@@ -404,6 +405,7 @@ export async function startTransfer(c: Live, by: User, t: { mode: 'warm' | 'blin
   const label = target?.name ?? number!;
   const withT = await patchLive(c.id, { transfer: { mode: t.mode, callSid: leg.sid, userId: target?.id ?? null, number, label, state: 'ringing' } });
   if (target) await incoming(withT, target.id, 'transfer', by.name);
+  if (t.mode === 'add' && c.leadId) await db.insert(notes).values({ leadId: c.leadId, userId: by.id, body: `${by.name} added ${label} to the call.` });
   if (t.mode === 'blind') {
     if (c.conferenceSid) await twilioClient().conferences(c.conferenceSid).update({ announceUrl: `${base()}/webhooks/twilio/transfer-announce` }).catch(() => undefined);
     if (c.agentCallSid) await twilioClient().calls(c.agentCallSid).update({ status: 'completed' }).catch(() => undefined);
@@ -463,6 +465,9 @@ callWebhooks.post('/transfer-status', form, requireTwilioSignature, ah(async (re
     const joined = await patchLive(c.id, { transfer: { ...c.transfer, state: 'joined' } });
     if (joined.transfer?.userId) await setOnCall(joined.transfer.userId, true);
     if (c.transfer.mode === 'blind') await handOver(joined); else await push(joined);
+  } else if (c.transfer.state === 'joined' && st === 'completed' && c.transfer.mode !== 'blind') {
+    if (c.transfer.userId) await setOnCall(c.transfer.userId, false);
+    await push(await patchLive(c.id, { transfer: null }), undefined, { transferEnded: true });
   } else if (c.transfer.state === 'ringing' && ['busy', 'no-answer', 'failed', 'canceled', 'completed'].includes(st)) {
     if (c.transfer.mode === 'blind') {
       // Nobody picked up and the first agent already left: voicemail for the target agent, or a polite goodbye.

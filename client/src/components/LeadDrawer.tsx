@@ -37,7 +37,7 @@ export function LeadDrawer() {
 }
 
 function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
-  const { me, isAdmin } = useMe();
+  const { me, isAdmin, isSuperAdmin } = useMe();
   const calls = useCalls();
   const qc = useQueryClient();
   const toast = useToast();
@@ -72,7 +72,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
           <div className="who"><Avatar name={fullName(l)} color={STG[l.stage].c} size="lg" />
             <div><h2>{fullName(l)}</h2><small className="muted">{l.company ? `${l.company} · ` : ''}{l.type === 'commercial' ? 'Commercial' : 'Personal'} · {l.line}</small></div></div>
           <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
-            {isAdmin && <button className="icon-btn" onClick={() => setDeleting(true)} aria-label="Delete lead" title="Delete lead"><Icon name="trash" /></button>}
+            {isSuperAdmin && <button className="icon-btn" onClick={() => setDeleting(true)} aria-label="Delete lead" title="Delete lead"><Icon name="trash" /></button>}
             <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
           </div>
         </div>
@@ -88,7 +88,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
           <button className="btn" onClick={() => setTab('email')}><Icon name="mail" className="sm" />Email</button>
           <button className="btn" onClick={() => setBook(true)}><Icon name="calendar" className="sm" />Book</button>
           {l.stage !== 'won' && <button className="btn" onClick={() => setWon(true)}><Icon name="shield" className="sm" />Mark won</button>}
-          {isAdmin && <button className="btn danger" onClick={() => setDeleting(true)}><Icon name="trash" className="sm" />Delete lead</button>}
+          {isSuperAdmin && <button className="btn danger" onClick={() => setDeleting(true)}><Icon name="trash" className="sm" />Delete lead</button>}
         </div>
       </div>
       <div className="drawer-b">
@@ -190,7 +190,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
                 <div className="thread">
                   {(tab === 'sms' ? sms : emails).map((m) => (
                     <div key={m.id} className={`bubble ${m.direction} ${tab === 'email' ? 'email' : ''}`}>
-                      {m.subject && <span className="subj">{m.subject}</span>}{m.body}<small>{fdt(m.createdAt)}{m.automated ? ' · automation' : ''}{m.status === 'queued' ? ' · queued' : ''} · <DeleteEntry path={`/messages/${m.id}`} what="message" leadId={l.id} /></small>
+                      {m.subject && <span className="subj">{m.subject}</span>}{m.body}<small>{fdt(m.createdAt)}{m.automated ? ' · automation' : ''}{m.status === 'queued' ? ' · queued' : ''}<DeleteEntry sep path={`/messages/${m.id}`} what="message" leadId={l.id} /></small>
                     </div>
                   ))}
                   {!(tab === 'sms' ? sms : emails).length && <p className="muted">No messages yet.</p>}

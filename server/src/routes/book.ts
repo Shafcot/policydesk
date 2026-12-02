@@ -6,17 +6,17 @@ import { db } from '../db/client.js';
 import { agencies, calls, customers, leads, leadSources, policies, sales, users } from '../db/schema.js';
 import { LINES, lineType, NOT_REACHED } from '../domain.js';
 import { ah, badRequest, notFound } from '../lib/http.js';
-import { requireAdmin, type AuthedRequest } from '../middleware/auth.js';
+import { isManager, type AuthedRequest } from '../middleware/auth.js';
 import { getSettings } from '../services/rules.js';
 import { insertReturning } from '../db/helpers.js';
 import { targetPeriod } from '../services/hours.js';
 
 export const bookRouter = Router();
 
-const custScope = (r: AuthedRequest): SQL => r.user.role === 'admin'
+const custScope = (r: AuthedRequest): SQL => isManager(r.user)
   ? eq(customers.agencyId, r.user.agencyId)
   : and(eq(customers.agencyId, r.user.agencyId), eq(customers.agentId, r.user.id))!;
-const saleScope = (r: AuthedRequest): SQL => r.user.role === 'admin'
+const saleScope = (r: AuthedRequest): SQL => isManager(r.user)
   ? eq(sales.agencyId, r.user.agencyId)
   : and(eq(sales.agencyId, r.user.agencyId), eq(sales.agentId, r.user.id))!;
 
@@ -104,7 +104,7 @@ bookRouter.get('/policies', ah<AuthedRequest>(async (req, res) => {
 }));
 
 /** Spreadsheet import (rows parsed in the browser). Matches agents by email; unmatched rows go to the importing user. */
-bookRouter.post('/customers/import', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+bookRouter.post('/customers/import', ah<AuthedRequest>(async (req, res) => {
   const Row = z.object({
     name: z.string().min(1), phone: z.string().optional(), email: z.string().optional(), type: z.string().optional(),
     carrier: z.string().optional(), line: z.string().optional(), premium: z.coerce.number().optional(),
@@ -150,7 +150,7 @@ bookRouter.get('/sales', ah<AuthedRequest>(async (req, res) => {
     const p = Array.from({ length: 36 }, (_, i) => targetPeriod(st, new Date(), -i)).find((x) => x.key === q.month);
     if (p) where.push(gte(sales.soldAt, p.start), lt(sales.soldAt, p.end));
   }
-  if (q.agent && req.user.role === 'admin') where.push(eq(sales.agentId, q.agent));
+  if (q.agent && isManager(req.user)) where.push(eq(sales.agentId, q.agent));
   const rows = await db.select({ s: sales, customerName: customers.name, policyNumber: policies.policyNumber, agentName: users.name })
     .from(sales).innerJoin(customers, eq(sales.customerId, customers.id)).innerJoin(policies, eq(sales.policyId, policies.id)).leftJoin(users, eq(sales.agentId, users.id))
     .where(and(...where)).orderBy(desc(sales.soldAt)).limit(2000);
@@ -166,7 +166,7 @@ bookRouter.get('/targets', ah<AuthedRequest>(async (req, res) => {
     .from(sales).where(and(eq(sales.agencyId, req.user.agencyId), gte(sales.soldAt, period.start), lt(sales.soldAt, period.end))).groupBy(sales.agentId);
   const team = await db.query.users.findMany({ where: and(eq(users.agencyId, req.user.agencyId), eq(users.role, 'agent'), eq(users.active, true)), orderBy: asc(users.name) });
   // Agents see their own target, plus everyone else's when the admin switches that on.
-  const agents = team.filter((u) => req.user.role === 'admin' || u.id === req.user.id || st.agentTargetsVisible).map((u) => {
+  const agents = team.filter((u) => isManager(req.user) || u.id === req.user.id || st.agentTargetsVisible).map((u) => {
     const r = rows.find((x) => x.agentId === u.id);
     return { id: u.id, name: u.name, target: u.monthlyTarget, achieved: Number(r?.total ?? 0), sold: r?.n ?? 0 };
   });
@@ -178,8 +178,7 @@ bookRouter.get('/targets', ah<AuthedRequest>(async (req, res) => {
 
 bookRouter.get('/reports', ah<AuthedRequest>(async (req, res) => {
   const { months, agent } = z.object({ months: z.coerce.number().int().min(1).max(24).default(6), agent: z.string().uuid().optional() }).parse(req.query);
-  const admin = req.user.role === 'admin';
-  const agentId = admin ? agent : req.user.id;
+  const agentId = isManager(req.user) ? agent : req.user.id;
   const st = await getSettings(req.user.agencyId);
   // Months are the agency's target months (e.g. 20th → 19th).
   const periods = Array.from({ length: months }, (_, i) => targetPeriod(st, new Date(), i - months + 1));

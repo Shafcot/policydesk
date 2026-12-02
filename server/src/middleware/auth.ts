@@ -28,3 +28,6 @@ export function requireAdmin(req: Request, _res: Response, next: NextFunction) {
 }
 
 export const isAdmin = (u: User) => u.role === 'admin';
+/** Everyone on the team sees and works the agency's data like the Super Admin. Only inviting and removing people,
+ *  changing roles, integrations, phone numbers and deleting stay with the Super Admin (requireAdmin). */
+export const isManager = (_u: User) => true;

@@ -28,7 +28,7 @@ export function App() {
   if (pathname.startsWith('/book/')) return <BookingPage slug={decodeURIComponent(pathname.slice(6))} />;
   if (loading) return <div className="empty">Loading…</div>;
   if (!user) return <Login />;
-  const isAdmin = user.role === 'admin';
+  const isSuperAdmin = user.role === 'admin';
   return (
     <Routes>
       <Route element={<Shell />}>
@@ -42,14 +42,14 @@ export function App() {
         <Route path="sales" element={<Sales />} />
         <Route path="targets" element={<TargetsPage />} />
         <Route path="reports" element={<Reports />} />
-        {isAdmin && <>
+        <>
           <Route path="users" element={<Users />} />
-          <Route path="numbers" element={<Numbers />} />
+          {isSuperAdmin && <Route path="numbers" element={<Numbers />} />}
           <Route path="settings" element={<SettingsPage />} />
           <Route path="automations" element={<Automations />} />
           <Route path="campaigns" element={<Campaigns />} />
           <Route path="bad-leads" element={<BadLeads />} />
-        </>}
+        </>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
