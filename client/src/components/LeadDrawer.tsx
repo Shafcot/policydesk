@@ -10,6 +10,7 @@ import { useToast } from '../lib/toast';
 import { Icon } from './Icon';
 import { Avatar, Pill, ResultPill } from './ui';
 import { WonModal } from './WonModal';
+import { EditLeadModal } from './EditLeadModal';
 import { useCalls } from '../lib/calls';
 import { DeleteLeadsModal } from './DeleteLeads';
 import { Composer } from './Composer';
@@ -55,6 +56,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
   const team = useTeam();
   const [tab, setTab] = useState<'calls' | 'sms' | 'email' | 'notes'>('calls');
   const [won, setWon] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [book, setBook] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editPolicy, setEditPolicy] = useState<Policy | null>(null);
@@ -99,7 +101,9 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
           <button className="btn" onClick={() => setTab('sms')}><Icon name="msg" className="sm" />SMS</button>
           <button className="btn" onClick={() => setTab('email')}><Icon name="mail" className="sm" />Email</button>
           <button className="btn" onClick={() => setBook(true)}><Icon name="calendar" className="sm" />Book</button>
-          {l.stage !== 'won' && <button className="btn" onClick={() => setWon(true)}><Icon name="shield" className="sm" />Mark won</button>}
+          {l.stage !== 'won' ? <button className="btn" onClick={() => setWon(true)}><Icon name="shield" className="sm" />Mark won</button>
+            : <button className="btn" onClick={() => setWon(true)}><Icon name="plus" className="sm" />Add policy</button>}
+          <button className="btn" onClick={() => setEditing(true)}><Icon name="edit" className="sm" />Edit</button>
           {isSuperAdmin && <button className="btn danger" onClick={() => setDeleting(true)}><Icon name="trash" className="sm" />Delete lead</button>}
         </div>
       </div>
@@ -223,6 +227,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
         </section>
       </div>
       {won && <WonModal lead={l} onClose={() => setWon(false)} />}
+      {editing && <EditLeadModal lead={l} onClose={() => setEditing(false)} />}
       {deleting && <DeleteLeadsModal ids={[l.id]} label={fullName(l)} onClose={() => setDeleting(false)} onDeleted={onClose} />}
       {book && <BookModal leadId={l.id} onClose={() => setBook(false)} />}
       {editPolicy && <EditPolicyModal policy={editPolicy} onClose={() => setEditPolicy(null)} />}

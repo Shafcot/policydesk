@@ -50,4 +50,11 @@ describe('power dialer queue', () => {
     const q = (await (await as(MAYA)).get('/api/leads/queue/mine')).body as { lead: { id: string } }[];
     expect(q.some((x) => x.lead.id === l.id)).toBe(false);
   });
+
+  it('also skips a lead the user just called themselves', async () => {
+    const l = (await (await as(ADMIN)).post('/api/leads', { firstName: 'Own', lastName: 'Recall', phone: freshPhone(), line: 'Auto', source: 'Referral' })).body;
+    await db.update(leads).set({ stage: 'attempted', attempts: 1, lastAttemptAt: new Date(), lastCallById: await userId(MAYA) }).where(eq(leads.id, l.id));
+    const q = (await (await as(MAYA)).get('/api/leads/queue/mine')).body as { lead: { id: string } }[];
+    expect(q.some((x) => x.lead.id === l.id)).toBe(false);
+  });
 });

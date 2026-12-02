@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { customers, leadSources, notifications, policies, sales, users } from '../db/schema.js';
+import { customers, leadSources, notes, notifications, policies, sales, users } from '../db/schema.js';
 import { sendTeamEmail } from '../services/mailer.js';
 import { env } from '../config.js';
 import { gte } from 'drizzle-orm';
@@ -42,7 +42,8 @@ wonRouter.post('/:id/won', ah<AuthedRequest>(async (req, res) => {
     policyNumber: z.string().min(1).max(60),
     effectiveDate: z.string().date(),
   }).parse(req.body);
-  if (lead.stage === 'won') throw badRequest('This lead is already won');
+  // A won lead can take more policies (e.g. Home after Auto): each is added to the same customer and counts as its own sale.
+  const another = lead.stage === 'won';
   const effective = new Date(`${body.effectiveDate}T12:00:00`);
   const renewal = new Date(effective); renewal.setFullYear(renewal.getFullYear() + 1);
   const result = await db.transaction(async (tx) => {
@@ -61,8 +62,10 @@ wonRouter.post('/:id/won', ah<AuthedRequest>(async (req, res) => {
       agencyId: lead.agencyId, customerId: cust.id, policyId: policy.id, agentId: cust.agentId, carrier: body.carrier,
       line: body.line, source: lead.source, premium: body.premium, soldAt: new Date(),
     });
-    await setStage(tx, lead, 'won', { id: req.user.id, name: req.user.name }, 'policy created');
-    await fire(tx, 'policy_won', { agencyId: lead.agencyId, leadId: lead.id, customerId: cust.id, policyId: policy.id });
+    if (another) await tx.insert(notes).values({ leadId: lead.id, userId: req.user.id, body: `Another policy added: ${body.line} with ${body.carrier}, $${body.premium.toLocaleString('en-US')}/yr (policy ${body.policyNumber})` });
+    else await setStage(tx, lead, 'won', { id: req.user.id, name: req.user.name }, 'policy created');
+    // The review request and other "won" automations run once, on the first policy.
+    if (!another) await fire(tx, 'policy_won', { agencyId: lead.agencyId, leadId: lead.id, customerId: cust.id, policyId: policy.id });
     await notify(tx, { agencyId: lead.agencyId, userId: null, kind: 'sale', text: `Sale: ${cust.name} · ${body.line} · $${body.premium.toLocaleString('en-US')}`, leadId: lead.id });
     return { customer: cust, policy };
   });

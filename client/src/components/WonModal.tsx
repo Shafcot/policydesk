@@ -11,26 +11,35 @@ export function WonModal({ lead, onClose }: { lead: Lead; onClose: () => void })
   const qc = useQueryClient();
   const toast = useToast();
   const lookups = useLookups();
-  const [f, setF] = useState({
-    carrier: '', line: lead.line, premium: String(lead.quotePremium ?? ''),
+  const blank = (line: string, premium = '') => ({
+    carrier: '', line, premium,
     policyNumber: `${lead.type === 'commercial' ? 'CP' : 'PL'}-${Math.floor(100000 + Math.random() * 899999)}`,
     effectiveDate: new Date().toISOString().slice(0, 10),
   });
+  const [f, setF] = useState(() => blank(lead.line, String(lead.quotePremium ?? '')));
   const [err, setErr] = useState('');
+  // Already a customer (or one policy saved here): further policies are added to the same customer, each its own sale.
+  const [added, setAdded] = useState(lead.stage === 'won' ? 1 : 0);
   const save = useMutation({
-    mutationFn: () => api(`/leads/${lead.id}/won`, { method: 'POST', json: { ...f, carrier: f.carrier || lookups.data?.carriers[0], premium: Number(f.premium) } }),
-    onSuccess: () => {
+    mutationFn: (_more: boolean) => api(`/leads/${lead.id}/won`, { method: 'POST', json: { ...f, carrier: f.carrier || lookups.data?.carriers[0], premium: Number(f.premium) } }),
+    onSuccess: (_r, more) => {
       celebrateSale();
-      ['leads', 'lead', 'dashboard', 'notifications'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-      toast(`${fullName(lead)} is now a customer. Sale recorded and review request queued.`, 'dollar');
-      onClose();
+      ['leads', 'lead', 'dashboard', 'notifications', 'customers', 'customer', 'policies', 'sales'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      toast(added ? `${f.line} policy added for ${fullName(lead)}. Sale recorded.` : `${fullName(lead)} is now a customer. Sale recorded and review request queued.`, 'dollar');
+      setAdded((n) => n + 1);
+      setErr('');
+      if (more) setF(blank(LINES.find((x) => x !== f.line) ?? f.line)); else onClose();
     },
     onError: (e) => setErr(e instanceof ApiError ? e.message : 'Could not save'),
   });
   return (
-    <Modal title="Won · create customer & policy" onClose={onClose}
-      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={save.isPending || !Number(f.premium)} onClick={() => save.mutate()}>Create customer & policy</button></>}>
-      <p className="muted">{fullName(lead)} becomes a customer with their full history. The sale is added to the ledger and a review request goes out.</p>
+    <Modal title={added ? `Add another policy · ${fullName(lead)}` : 'Won · create customer & policy'} onClose={onClose}
+      footer={<><button className="btn" onClick={onClose}>{added ? 'Done' : 'Cancel'}</button>
+        <button className="btn" disabled={save.isPending || !Number(f.premium)} onClick={() => save.mutate(true)}>Save & add another policy</button>
+        <button className="btn primary" disabled={save.isPending || !Number(f.premium)} onClick={() => save.mutate(false)}>{added ? 'Add policy' : 'Create customer & policy'}</button></>}>
+      <p className="muted">{added
+        ? `${fullName(lead)} is a customer${added > 1 ? ` with ${added} policies saved here` : ''}. This policy is added to them and counts as its own sale.`
+        : `${fullName(lead)} becomes a customer with their full history. The sale is added to the ledger and a review request goes out. Selling more than one policy? Use “Save & add another policy”.`}</p>
       <div className="form-grid">
         <div className="field"><label htmlFor="w-carrier">Carrier</label><select id="w-carrier" className="input" value={f.carrier} onChange={(e) => setF({ ...f, carrier: e.target.value })}>{(lookups.data?.carriers ?? []).map((c) => <option key={c}>{c}</option>)}</select></div>
         <div className="field"><label htmlFor="w-line">Line</label><select id="w-line" className="input" value={f.line} onChange={(e) => setF({ ...f, line: e.target.value })}>{LINES.map((l) => <option key={l}>{l}</option>)}</select></div>
