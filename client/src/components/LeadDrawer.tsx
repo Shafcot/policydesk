@@ -15,6 +15,17 @@ import { DeleteLeadsModal } from './DeleteLeads';
 import { Composer } from './Composer';
 import { DeleteEntry } from './DeleteEntry';
 import { BookModal } from '../pages/Calendar';
+import { EditPolicyModal } from '../pages/Book';
+import type { Policy } from '../lib/domain';
+
+/** Address fields, kept on the lead with its custom fields. ZIP is shared with the ZIP code custom field. */
+const ADDRESS = [
+  { key: 'address', label: 'Street address', span: true },
+  { key: 'city', label: 'City' },
+  { key: 'state', label: 'State' },
+  { key: 'zip', label: 'ZIP code' },
+] as const;
+const ADDRESS_KEYS = new Set<string>(ADDRESS.map((a) => a.key));
 
 
 /** The lead page. Opens over any screen when the URL has ?lead=<id>, so a lead link can be shared. */
@@ -46,6 +57,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
   const [won, setWon] = useState(false);
   const [book, setBook] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [editPolicy, setEditPolicy] = useState<Policy | null>(null);
   const settings = usePublicSettings();
   const { data: l, error, isLoading } = useQuery({ queryKey: ['lead', id], queryFn: () => api<LeadDetail>(`/leads/${id}`) });
 
@@ -80,7 +92,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
           <Icon name={l.lockedByName ? 'lock' : 'users'} className="sm" />
           {l.lockedByName
             ? <span><b>{l.lockedByName}</b> is on a call with this lead right now. Calling is locked.</span>
-            : <span>Owned by <b>{l.agentName ?? 'nobody yet'}</b> · last contact {ago(l.lastContactAt)}{l.lastCallByName ? ` by ${l.lastCallByName}` : ''}. Only the owner can call this lead.</span>}
+            : <span>Owned by <b>{l.agentName ?? 'nobody yet'}</b> · last contact {ago(l.lastContactAt)}{l.lastCallByName ? ` by ${l.lastCallByName}` : ''}. Anyone on the team can call this lead.</span>}
         </div>
         <div className="row">
           <button className="btn primary" disabled={!l.phone || !!l.lockedByName || isBlockingBad(l.badReason) || (!!calls.active && calls.active.state !== 'ended')} onClick={() => void calls.callLead(l)}><Icon name="phone" className="sm" />Call {l.phone}</button>
@@ -142,8 +154,16 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
           <div><span>Quoted premium</span><b className="num">{l.quotePremium ? `${money(l.quotePremium)}/yr` : '—'}</b></div>
         </div></div></section>
 
+        <section className="panel"><div className="panel-h"><h3>Location address</h3></div><div className="panel-b"><div className="kv">
+          {ADDRESS.map((a) => (
+            <div key={a.key} style={'span' in a ? { gridColumn: '1 / -1' } : undefined}><span>{a.label}</span>
+              <input className="input" defaultValue={l.custom[a.key] ?? ''} key={`${a.key}:${l.custom[a.key] ?? ''}`} autoComplete="off"
+                onBlur={(e) => { const v = e.target.value.trim(); if (v !== (l.custom[a.key] ?? '')) patch.mutate({ custom: { [a.key]: v } }); }} /></div>
+          ))}
+        </div></div></section>
+
         <section className="panel"><div className="panel-h"><h3>Custom fields</h3></div><div className="panel-b"><div className="kv">
-          {(settings.data?.customFields ?? []).map((cf) => (
+          {(settings.data?.customFields ?? []).filter((cf) => !ADDRESS_KEYS.has(cf.key)).map((cf) => (
             <div key={cf.key}><span>{cf.label}</span>
               <input className="input" type={cf.type} defaultValue={l.custom[cf.key] ?? ''} onBlur={(e) => { if (e.target.value !== (l.custom[cf.key] ?? '')) patch.mutate({ custom: { [cf.key]: e.target.value } }); }} /></div>
           ))}
@@ -158,7 +178,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
             {!l.appointments.length && <p className="muted">None</p>}
           </div></div></section>
           <section className="panel"><div className="panel-h"><h3>Policies</h3></div><div className="panel-b"><div className="list">
-            {l.policies.map((p) => <div className="li" key={p.id}><div className="grow"><b>{p.line} · {p.carrier}</b><small className="num">{p.policyNumber} · renews {fdate(p.renewalDate)}</small></div><b className="num">{money(p.premium)}</b></div>)}
+            {l.policies.map((p) => <div className="li" key={p.id}><div className="grow"><b>{p.line} · {p.carrier}</b><small className="num">{p.policyNumber} · renews {fdate(p.renewalDate)}</small></div><b className="num">{money(p.premium)}</b><button className="btn sm" onClick={() => setEditPolicy(p)}><Icon name="edit" className="sm" />Edit</button></div>)}
             {!l.policies.length && <p className="muted">No policies yet</p>}
           </div></div></section>
         </div>
@@ -205,6 +225,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
       {won && <WonModal lead={l} onClose={() => setWon(false)} />}
       {deleting && <DeleteLeadsModal ids={[l.id]} label={fullName(l)} onClose={() => setDeleting(false)} onDeleted={onClose} />}
       {book && <BookModal leadId={l.id} onClose={() => setBook(false)} />}
+      {editPolicy && <EditPolicyModal policy={editPolicy} onClose={() => setEditPolicy(null)} />}
     </>
   );
 }

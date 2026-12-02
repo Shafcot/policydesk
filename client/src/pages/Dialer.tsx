@@ -140,6 +140,12 @@ export function Dialer() {
         </div>
         <section className="panel">
           <div className="panel-h"><h2>Queue</h2><small className="muted">{items.length} leads</small></div>
+          <div className="panel-b" style={{ paddingTop: 0, paddingBottom: 8 }}>
+            <div className="seg" role="radiogroup" aria-label="Whose leads">
+              <button role="radio" aria-checked={!c.queueMine} className={!c.queueMine ? 'on' : ''} onClick={() => c.setQueueMine(false)}>All leads</button>
+              <button role="radio" aria-checked={c.queueMine} className={c.queueMine ? 'on' : ''} onClick={() => c.setQueueMine(true)}>My leads</button>
+            </div>
+          </div>
           {BUCKETS.map(([k, n]) => {
             const list = items.filter((x) => x.bucket === k);
             return (

@@ -99,7 +99,7 @@ webhooks.post('/sendgrid/inbound', multer().none(), ah(async (req, res) => {
 
 /* ---------------- Lead sources ---------------- */
 
-type LeadIn = { firstName: string; lastName: string; phone: string; email?: string; company?: string; line?: string; zip?: string; extra?: Record<string, string> };
+type LeadIn = { firstName: string; lastName: string; phone: string; email?: string; company?: string; line?: string; zip?: string; address?: string; city?: string; state?: string; extra?: Record<string, string> };
 const pickLine = (s?: string) => LINES.find((l) => l.toLowerCase() === (s ?? '').trim().toLowerCase()) ?? LINES.find((l) => (s ?? '').toLowerCase().includes(l.toLowerCase())) ?? 'Auto';
 
 /**
@@ -117,7 +117,8 @@ async function intake(agencyId: string, source: string, l: LeadIn, opts: { allow
   if (opts.note) await db.insert(notes).values({ leadId: lead.id, body: opts.note.slice(0, 5000) });
   // Extra form questions fill the agency's custom fields (matched by key, label or a common alias); the rest go in a note.
   const st = await getSettings(agencyId);
-  const custom: Record<string, string> = l.zip ? { zip: l.zip } : {};
+  const custom: Record<string, string> = {};
+  for (const k of ['address', 'city', 'state', 'zip'] as const) { const v = (l[k] ?? '').trim(); if (v) custom[k] = v.slice(0, 200); }
   const leftovers: string[] = [];
   for (const [k, v] of Object.entries(l.extra ?? {})) {
     const key = matchCustomField(k, st.customFields);
@@ -171,6 +172,13 @@ const F = {
   line: ['line', 'product', 'insurance_type', 'coverage', 'lob', 'line_of_business', 'vertical', 'lead_type', 'product_type'],
   zip: ['zip', 'zip_code', 'postal_code', 'zipcode', 'postcode'],
 };
+/** Location address fields. Checked by value too, since `email_address` or `ip_address` also end in "address". */
+const ADDR = {
+  address: ['street_address', 'address_1', 'address1', 'address_line_1', 'address_line1', 'street', 'mailing_address', 'home_address', 'property_address', 'address'],
+  city: ['city', 'town'],
+  state: ['state', 'state_code', 'state_province', 'province'],
+};
+const okAddr = { address: (v: string) => !v.includes('@') && !/^\d{1,3}(\.\d{1,3}){3}$/.test(v) && /[a-z]/i.test(v), city: (v: string) => /^[a-z .'-]{2,60}$/i.test(v), state: (v: string) => /^[a-z .]{2,30}$/i.test(v) };
 const USED = new Set(Object.values(F).flat());
 
 /** Normalises common field names from vendors and website forms. Anything else becomes `extra` (custom fields / note). */
@@ -181,10 +189,14 @@ export function fromFields(f: Record<string, unknown>): LeadIn {
   const [fn, ...ln] = full.split(/\s+/);
   // A path is "used" when it ends in one of the mapped field names (lead_contact_phone ends in phone).
   const isUsed = (p: string) => { const parts = p.split('_'); for (let i = 0; i < parts.length; i++) { const k = parts.slice(i).join('_'); if (USED.has(k) || KNOWN.has(k)) return true; } return false; };
+  const ga = (k: keyof typeof ADDR) => { for (const key of ADDR[k]) { const v = byKey[key]; if (v && okAddr[k](v)) return v; } return ''; };
+  const address = ga('address'), city = ga('city'), state = ga('state');
+  const taken = new Set([address, city, state].filter(Boolean));
+  const isAddr = (p: string, v: string) => taken.has(v) && Object.values(ADDR).flat().some((k) => p === k || p.endsWith(`_${k}`));
   return {
     firstName: g(F.first) || fn || '', lastName: g(F.last) || ln.join(' '),
-    phone: g(F.phone), email: g(F.email), company: g(F.company), line: g(F.line), zip: g(F.zip),
-    extra: Object.fromEntries(Object.entries(paths).filter(([p]) => !isUsed(p)).map(([p, v]) => [p, v.slice(0, 500)]).slice(0, 40)),
+    phone: g(F.phone), email: g(F.email), company: g(F.company), line: g(F.line), zip: g(F.zip), address, city, state,
+    extra: Object.fromEntries(Object.entries(paths).filter(([p, v]) => !isUsed(p) && !isAddr(p, v)).map(([p, v]) => [p, v.slice(0, 500)]).slice(0, 40)),
   };
 }
 
@@ -268,12 +280,12 @@ webhooks.post('/google-ads', json, ah(async (req, res) => {
   if (!enabled.googleAds() || b.google_key !== cfg.googleAds().webhookKey) return res.sendStatus(403);
   const cols = (b.user_column_data ?? []) as { column_id: string; column_name?: string; string_value: string }[];
   const col = Object.fromEntries(cols.map((c) => [c.column_id, c.string_value]));
-  const standard = new Set(['FULL_NAME', 'FIRST_NAME', 'LAST_NAME', 'PHONE_NUMBER', 'EMAIL', 'POSTAL_CODE', 'COMPANY_NAME']);
+  const standard = new Set(['FULL_NAME', 'FIRST_NAME', 'LAST_NAME', 'PHONE_NUMBER', 'EMAIL', 'POSTAL_CODE', 'COMPANY_NAME', 'STREET_ADDRESS', 'CITY', 'REGION']);
   const extra = Object.fromEntries(cols.filter((c) => !standard.has(c.column_id) && c.string_value).map((c) => [c.column_name || c.column_id, c.string_value]));
   const agencyId = await defaultAgency();
   if (!agencyId || b.is_test) return res.json({ ok: true, test: !!b.is_test });
   const [fn, ...ln] = String(col.FULL_NAME ?? '').split(/\s+/);
-  const r = await intake(agencyId, 'Google Ads', { firstName: col.FIRST_NAME ?? fn ?? '', lastName: col.LAST_NAME ?? ln.join(' '), phone: col.PHONE_NUMBER ?? '', email: col.EMAIL, zip: col.POSTAL_CODE, company: col.COMPANY_NAME, extra });
+  const r = await intake(agencyId, 'Google Ads', { firstName: col.FIRST_NAME ?? fn ?? '', lastName: col.LAST_NAME ?? ln.join(' '), phone: col.PHONE_NUMBER ?? '', email: col.EMAIL, zip: col.POSTAL_CODE, address: col.STREET_ADDRESS, city: col.CITY, state: col.REGION, company: col.COMPANY_NAME, extra });
   res.status(r.ok ? 200 : 400).json(r);
 }));
 

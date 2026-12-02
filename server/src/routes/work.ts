@@ -12,7 +12,7 @@ import { getSettings, notify } from '../services/rules.js';
 import { fire, stopRuns } from '../services/automation.js';
 import { queueMessage } from '../services/messaging.js';
 import { insertReturning, updateReturning, rowsOf } from '../db/helpers.js';
-import { getVisibleLead, leadScope, viewScope } from '../services/scope.js';
+import { getVisibleLead, viewScope } from '../services/scope.js';
 
 export const workRouter = Router();
 
@@ -23,9 +23,9 @@ workRouter.get('/speed-dial', ah<AuthedRequest>(async (req, res) => {
   const counts = db.select({ leadId: calls.leadId, n: sql<number>`count(*)`.as('n') })
     .from(calls).where(eq(calls.userId, req.user.id)).groupBy(calls.leadId).as('counts');
   const top = await db.select({ lead: leads, n: counts.n }).from(counts).innerJoin(leads, eq(leads.id, counts.leadId))
-    .where(leadScope(req.user)).orderBy(desc(counts.n)).limit(20);
+    .where(viewScope(req.user)).orderBy(desc(counts.n)).limit(20);
   const favs = await db.select({ lead: leads }).from(favorites).innerJoin(leads, eq(leads.id, favorites.leadId))
-    .where(and(eq(favorites.userId, req.user.id), leadScope(req.user)));
+    .where(and(eq(favorites.userId, req.user.id), viewScope(req.user)));
   const favIds = new Set(favs.map((f) => f.lead.id));
   const shape = (l: typeof leads.$inferSelect, n = 0) => ({ id: l.id, firstName: l.firstName, lastName: l.lastName, phone: l.phone, stage: l.stage, calls: n, favorite: favIds.has(l.id) });
   res.json({

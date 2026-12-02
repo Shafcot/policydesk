@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, type ReactNode } from 'react';
 import { RES, STG, type CallResult, type Stage } from '../lib/domain';
 import { initials } from '../lib/format';
@@ -38,7 +39,8 @@ export function Modal({ title, onClose, children, footer, wide }: { title: React
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   }, [onClose]);
-  return (
+  // Rendered at the page root, so a modal opened from the call bar or from another modal is placed and stacked correctly.
+  return createPortal(
     <>
       <div className="overlay" style={{ zIndex: 80 }} onClick={onClose} />
       <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true">
@@ -46,7 +48,8 @@ export function Modal({ title, onClose, children, footer, wide }: { title: React
         <div className="modal-b">{children}</div>
         {footer && <div className="modal-f">{footer}</div>}
       </div>
-    </>
+    </>,
+    document.body,
   );
 }
 

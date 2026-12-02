@@ -88,10 +88,10 @@ function Thread({ leadId, filter }: { leadId: string; filter: Filter }) {
 }
 
 /** Text or email anyone: a phone number or email address that may not be a lead yet. */
-function NewMessage({ onClose, onSent }: { onClose: () => void; onSent: (leadId: string) => void }) {
+export function NewMessage({ onClose, onSent, initialTo = '', initialChannel = 'sms' }: { onClose: () => void; onSent: (leadId: string) => void; initialTo?: string; initialChannel?: 'sms' | 'email' }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const [f, setF] = useState({ channel: 'sms' as 'sms' | 'email', to: '', firstName: '', lastName: '', subject: '', body: '' });
+  const [f, setF] = useState({ channel: initialChannel, to: initialTo, firstName: '', lastName: '', subject: '', body: '' });
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
   const send = useMutation({
     mutationFn: () => api<{ leadId: string }>('/messages/direct', { method: 'POST', json: { ...f, firstName: f.firstName || undefined, lastName: f.lastName || undefined, subject: f.channel === 'email' ? f.subject : undefined } }),
