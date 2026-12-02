@@ -232,23 +232,48 @@ export function CallProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /* ---- server events ---- */
-  useLiveEvent<{ id: string; state?: 'ringing' | 'connected' | 'ended'; agentCallSid?: string | null; transfer?: Transfer; endReason?: string | null; handedOff?: boolean; transferEnded?: boolean; transferFailed?: string }>('call:state', (p) => {
+  type CallStateMsg = { id: string; state?: 'ringing' | 'connected' | 'ended'; agentCallSid?: string | null; transfer?: Transfer; endReason?: string | null; handedOff?: boolean; transferEnded?: boolean; transferFailed?: string; answeredAt?: string | null };
+  /** Applies the server's view of the agent's call (from a live update or from polling). */
+  const applyCallState = useCallback((p: CallStateMsg) => {
     const a = activeRef.current;
     if (!a?.live) return;
     const mySid = callRef.current?.parameters?.CallSid;
     if (a.liveCallId && a.liveCallId !== p.id) return;
     if (!a.liveCallId && p.agentCallSid && mySid && p.agentCallSid !== mySid) return;
-    if (p.handedOff) { setActive({ ...a, liveCallId: p.id, state: 'ended', endedAt: Date.now(), handedOff: true, transfer: null }); toast('Call transferred'); return; }
+    if (p.handedOff) { if (a.state !== 'ended') { setActive({ ...a, liveCallId: p.id, state: 'ended', endedAt: Date.now(), handedOff: true, transfer: null }); toast('Call transferred'); } return; }
     const next: ActiveCall = { ...a, liveCallId: p.id, transfer: p.transfer !== undefined ? p.transfer ?? null : a.transfer };
-    if (p.state === 'connected' && a.state !== 'connected') { next.state = 'connected'; next.startedAt = Date.now(); }
+    if (p.state === 'connected' && a.state !== 'connected' && a.state !== 'ended') { next.state = 'connected'; next.startedAt = p.answeredAt ? Math.min(Date.now(), +new Date(p.answeredAt)) : Date.now(); }
     if (p.state === 'ended' && a.state !== 'ended') {
       next.state = 'ended'; next.endedAt = Date.now();
       const why: Record<string, string> = { busy: 'Line busy', 'no-answer': 'No answer', failed: 'Call failed', transfer_failed: 'Transfer wasn’t answered' };
       if (p.endReason && why[p.endReason]) toast(why[p.endReason], 'alert');
     }
     if (p.transferFailed) toast('The transfer wasn’t answered. You’re still on the call.', 'alert');
-    setActive(next);
-  });
+    const same = next.state === a.state && next.liveCallId === a.liveCallId && JSON.stringify(next.transfer ?? null) === JSON.stringify(a.transfer ?? null);
+    if (!same) setActive(next);
+  }, [setActive, toast]);
+  useLiveEvent<CallStateMsg>('call:state', applyCallState);
+
+  // Live updates can miss (several server processes); while a call is going, also ask the server every 1.5 s.
+  useEffect(() => {
+    if (!active?.live || active.state === 'ended' || rcCall.current) return;
+    let stop = false;
+    const tick = async () => {
+      const cur = activeRef.current;
+      if (!cur?.live || cur.state === 'ended') return;
+      const sid = callRef.current?.parameters?.CallSid;
+      const q = cur.liveCallId ? `id=${cur.liveCallId}` : sid ? `sid=${encodeURIComponent(sid)}` : null;
+      if (!q) return;
+      const s = await api<{ id: string; status: 'ringing' | 'active' | 'ended'; answeredAt: string | null; endReason: string | null; handedOff: boolean; agentCallSid: string | null; transfer: Transfer } | null>(`/calls/live/state?${q}`).catch(() => null);
+      if (stop || !s) return;
+      applyCallState({ id: s.id, agentCallSid: cur.liveCallId ? undefined : s.agentCallSid, state: s.status === 'active' ? 'connected' : s.status === 'ended' ? 'ended' : undefined,
+        transfer: s.transfer, endReason: s.endReason, answeredAt: s.answeredAt, handedOff: s.handedOff && s.status !== 'ended' });
+    };
+    const t = setInterval(() => void tick(), 1500);
+    void tick();
+    return () => { stop = true; clearInterval(t); };
+  }, [active?.live, active?.state, active?.liveCallId, applyCallState]);
+
   useLiveEvent<IncomingInfo>('call:incoming', (p) => {
     if (p.callSid) incomingInfo.current.set(p.callSid, p);
     setIncoming((x) => (x && !x.info ? { ...x, info: p } : x));
