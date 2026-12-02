@@ -428,6 +428,57 @@ export async function cancelTransfer(c: Live) {
   await push(await patchLive(c.id, { transfer: null }), undefined, { transferEnded: true });
 }
 
+/** Puts the customer on hold (they hear music) or takes them off it. */
+export async function holdCustomer(c: Live, hold: boolean) {
+  if (!c.conferenceSid || !c.customerCallSid) throw new Error('The call isn’t connected yet');
+  await twilioClient().conferences(c.conferenceSid).participants(c.customerCallSid)
+    .update(hold ? { hold: true, holdUrl: `${base()}/webhooks/twilio/hold-music`, holdMethod: 'POST' } : { hold: false });
+}
+
+/** Default message left by "Voicemail" on the call bar. {first} {agent} {agency} {number} are filled in. */
+export const VOICEMAIL_DROP_DEFAULT = 'Hi {first}, this is {agent} with {agency}, returning your request for an insurance quote. Please give me a call back at {number}. Thank you, and have a great day!';
+
+/**
+ * Voicemail drop: the agent hears the beep, presses Voicemail and moves on. The customer's line plays the agency's
+ * message to their voicemail and hangs up; the agent's side of the call ends right away.
+ */
+export async function dropVoicemail(c: Live) {
+  if (!c.customerCallSid || c.status !== 'active') throw new Error('Press Voicemail once their voicemail picks up');
+  const sid = c.customerCallSid;
+  // Detach the customer leg first, so it leaving the room doesn't hang it up.
+  const fresh = await patchLive(c.id, { customerCallSid: null, endReason: 'voicemail_drop' });
+  await twilioClient().calls(sid).update({ url: hook('vm-drop', c.id), method: 'POST' });
+  await endRoom(fresh, 'voicemail_drop');
+}
+
+callWebhooks.post('/vm-drop', form, requireTwilioSignature, ah(async (req, res) => {
+  const vr = voiceResponse();
+  const c = await live(String(req.query.id));
+  if (!c) { vr.hangup(); return xml(res, vr); }
+  const st = await getSettings(c.agencyId);
+  const agent = c.agentId ? await db.query.users.findFirst({ where: eq(users.id, c.agentId) }) : null;
+  const lead = c.leadId ? await db.query.leads.findFirst({ where: eq(leads.id, c.leadId) }) : null;
+  const callback = await callerIdFor(agent);
+  const d = callback.replace(/\D/g, '').slice(-10);
+  const spoken = [d.slice(0, 3), d.slice(3, 6), d.slice(6)].map((g) => g.split('').join(' ')).join(', ');
+  const msg = (st.voicemailDrop || VOICEMAIL_DROP_DEFAULT)
+    .replaceAll('{first}', lead?.firstName ?? 'there')
+    .replaceAll('{agent}', agent?.name.split(' ')[0] ?? 'your agent')
+    .replaceAll('{agency}', (await agencyLabel(c.agencyId)).replace(/,?\s*(inc|llc)\.?$/i, ''))
+    .replaceAll('{number}', spoken);
+  vr.pause({ length: 1 });
+  vr.say({ voice: 'Polly.Joanna' }, msg);
+  vr.hangup();
+  xml(res, vr);
+}));
+
+/** Music while the agent has the customer on hold. */
+callWebhooks.post('/hold-music', form, requireTwilioSignature, (_req, res) => {
+  const vr = voiceResponse();
+  vr.play({ loop: 0 }, 'http://com.twilio.sounds.music.s3.amazonaws.com/MARKOVICHAMP-Borghestral.mp3');
+  xml(res, vr);
+});
+
 /** The target now owns the call (and the lead, when it's another agent). */
 async function handOver(c: Live) {
   const t = c.transfer!;

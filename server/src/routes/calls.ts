@@ -6,7 +6,7 @@ import { db } from '../db/client.js';
 import { leads, liveCalls, speedDialContacts, users, voicemails } from '../db/schema.js';
 import { ah, badRequest, forbidden, notFound } from '../lib/http.js';
 import { isManager, type AuthedRequest } from '../middleware/auth.js';
-import { cancelTransfer, completeTransfer, startTransfer } from '../integrations/callflow.js';
+import { cancelTransfer, completeTransfer, dropVoicemail, holdCustomer, startTransfer } from '../integrations/callflow.js';
 import { toE164 } from '../integrations/phone.js';
 import { signPath } from '../integrations/signed.js';
 import { insertReturning } from '../db/helpers.js';
@@ -72,6 +72,16 @@ callsRouter.post('/calls/live/:id/transfer/complete', ah<AuthedRequest>(async (r
 callsRouter.post('/calls/live/:id/transfer/cancel', ah<AuthedRequest>(async (req, res) => {
   await cancelTransfer(await mine(req, String(req.params.id)));
   res.json({ ok: true });
+}));
+
+callsRouter.post('/calls/live/:id/hold', ah<AuthedRequest>(async (req, res) => {
+  const c = await mine(req, String(req.params.id));
+  const { hold } = z.object({ hold: z.boolean() }).parse(req.body);
+  try { await holdCustomer(c, hold); res.json({ hold }); } catch (e) { throw badRequest(e instanceof Error ? e.message : 'Could not change hold'); }
+}));
+callsRouter.post('/calls/live/:id/voicemail', ah<AuthedRequest>(async (req, res) => {
+  const c = await mine(req, String(req.params.id));
+  try { await dropVoicemail(c); res.json({ ok: true }); } catch (e) { throw badRequest(e instanceof Error ? e.message : 'Could not leave the voicemail'); }
 }));
 
 /* ---------- missed calls ---------- */

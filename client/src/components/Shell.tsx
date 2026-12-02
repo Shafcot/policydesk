@@ -15,6 +15,7 @@ import { useLiveUpdates } from '../lib/live';
 import { CallProvider } from '../lib/calls';
 import { useTheme } from '../lib/theme';
 import { CallBar, IncomingCall } from './CallBar';
+import { Celebration } from './Celebration';
 import { enablePush, loadPushConfig, pushAvailable } from '../lib/push';
 import { NewLeadModal } from './NewLeadModal';
 import { SpeedDial } from './SpeedDial';
@@ -84,6 +85,7 @@ export function Shell() {
       <LeadDrawer />
       <IncomingCall />
       <CallBar />
+      <Celebration />
     </div>
     </CallProvider>
   );

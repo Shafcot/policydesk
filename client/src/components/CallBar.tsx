@@ -25,8 +25,11 @@ export function stateText(a: ActiveCall) {
   return { ringing: a.direction === 'in' ? 'Connecting…' : 'Ringing…', connected: 'Connected', ended: 'Call ended', manual: 'Dial from your phone' }[a.state];
 }
 
-/** Mute / keypad / transfer / hang up (and transfer complete/cancel). Used in the call bar and the dialer. */
-export function CallControls({ compact, keysOpen }: { compact?: boolean; keysOpen?: boolean }) {
+/**
+ * Call buttons: Hold, Mute, Voicemail, Transfer, Dialpad, Add to call, Text, Email, End call (and transfer complete/cancel).
+ * `bar` is the slim style used in the floating call bar; the dialer uses the regular buttons.
+ */
+export function CallControls({ compact, keysOpen, bar }: { compact?: boolean; keysOpen?: boolean; bar?: boolean }) {
   const c = useCalls();
   const a = c.active;
   const [keys, setKeys] = useState(!!keysOpen);
@@ -34,29 +37,31 @@ export function CallControls({ compact, keysOpen }: { compact?: boolean; keysOpe
   const [msg, setMsg] = useState<false | 'sms' | 'email'>(false);
   if (!a) return null;
   const live = a.live && a.state !== 'ended';
+  const on = a.state === 'connected';
+  const B = ({ icon, label, onClick, cls = '', pressed, title }: { icon: string; label: string; onClick: () => void; cls?: string; pressed?: boolean; title?: string }) => (
+    <button className={`btn ${bar ? 'cbtn' : ''} ${cls} ${pressed ? 'on' : ''}`} onClick={onClick} aria-pressed={pressed} title={title}><Icon name={icon} className="sm" />{label}</button>
+  );
+  const msgBtns = <><B icon="msg" label="Text" onClick={() => setMsg('sms')} /><B icon="mail" label="Email" onClick={() => setMsg('email')} /></>;
   return (
     <>
-      <div className="row">
-        {a.state === 'manual' && <button className="btn danger" onClick={c.endManual}><Icon name="hang" className="sm" />End call</button>}
+      <div className={bar ? 'cb-btns' : 'row'}>
+        {a.state === 'manual' && <><B icon="hang" label="End call" cls="danger" onClick={c.endManual} />{msgBtns}</>}
         {live && <>
-          <button className="btn danger" onClick={c.hangUp}><Icon name="hang" className="sm" />Hang up</button>
-          <button className="btn" onClick={c.toggleMute} aria-pressed={c.muted}>{c.muted ? 'Unmute' : 'Mute'}</button>
-          {a.state === 'connected' && <button className={`btn ${keys ? 'primary' : ''}`} onClick={() => setKeys(!keys)} aria-pressed={keys}><Icon name="grid" className="sm" />Keypad</button>}
-          <button className="btn" onClick={() => setMsg('sms')}><Icon name="msg" className="sm" />Text</button>
-          <button className="btn" onClick={() => setMsg('email')}><Icon name="mail" className="sm" />Email</button>
-          {a.state === 'connected' && !a.transfer && <button className="btn" onClick={() => setXfer('add')}><Icon name="userplus" className="sm" />Add to call</button>}
-          {a.state === 'connected' && !a.transfer && <button className="btn" onClick={() => setXfer('warm')}><Icon name="users" className="sm" />Transfer</button>}
+          {on && <B icon="pause" label={c.held ? 'Resume' : 'Hold'} pressed={c.held} onClick={() => void c.toggleHold()} title="The customer hears music while on hold" />}
+          <B icon={c.muted ? 'micoff' : 'mic'} label={c.muted ? 'Unmute' : 'Mute'} pressed={c.muted} onClick={c.toggleMute} />
+          {on && !a.transfer && <B icon="voicemail" label="Voicemail" onClick={() => void c.dropVoicemail()} title="At their voicemail beep: leaves your recorded message, ends the call and logs Voicemail" />}
+          {on && !a.transfer && <B icon="users" label="Transfer" onClick={() => setXfer('warm')} />}
+          {on && <B icon="grid" label="Dialpad" pressed={keys} onClick={() => setKeys(!keys)} />}
+          {on && !a.transfer && <B icon="userplus" label="Add to call" onClick={() => setXfer('add')} />}
+          {msgBtns}
           {a.transfer?.state === 'joined' && a.transfer.mode === 'warm' && <button className="btn primary" onClick={c.completeTransfer}>Complete transfer</button>}
           {a.transfer && a.transfer.mode === 'warm' && <button className="btn ghost" onClick={c.cancelTransfer}>Cancel transfer</button>}
           {a.transfer && a.transfer.mode === 'add' && <button className="btn ghost" onClick={c.cancelTransfer}>{a.transfer.state === 'joined' ? `Remove ${a.transfer.label}` : 'Cancel'}</button>}
+          <B icon="hang" label="End call" cls="danger" onClick={c.hangUp} />
         </>}
-        {a.state === 'ended' && !a.handedOff && <button className="btn" onClick={c.redial}><Icon name="phone" className="sm" />Call again</button>}
+        {a.state === 'ended' && <>{!a.handedOff && <B icon="phone" label="Call again" onClick={c.redial} />}{msgBtns}</>}
       </div>
-      {keys && a.state === 'connected' && <Keypad compact={compact ?? true} onKey={c.sendDigits} />}
-      {!live && <div className="row" style={{ marginTop: 6 }}>
-        <button className="btn sm" onClick={() => setMsg('sms')}><Icon name="msg" className="sm" />Text</button>
-        <button className="btn sm" onClick={() => setMsg('email')}><Icon name="mail" className="sm" />Email</button>
-      </div>}
+      {keys && on && (bar ? <div className="cb-keys"><Keypad compact onKey={c.sendDigits} /></div> : <Keypad compact={compact ?? true} onKey={c.sendDigits} />)}
       {xfer && <TransferModal initial={xfer} onClose={() => setXfer(false)} />}
       {msg && <CallMessage call={a} channel={msg} onClose={() => setMsg(false)} />}
     </>
@@ -116,12 +121,15 @@ export function TransferModal({ onClose, initial = 'warm' }: { onClose: () => vo
   );
 }
 
-/** Floating bar while a call is going and the agent is on another page (or the admin is listening in). */
+const MIN_KEY = 'bliss.callbar.min';
+/** Floating bar while a call is going and the agent is on another page (or the admin is listening in). It can be minimized, and closed once the call has ended. */
 export function CallBar() {
   const c = useCalls();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const a = c.active;
+  const [min, setMinState] = useState(() => { try { return localStorage.getItem(MIN_KEY) === '1'; } catch { return false; } });
+  const setMin = (v: boolean) => { setMinState(v); try { localStorage.setItem(MIN_KEY, v ? '1' : '0'); } catch { /* private window */ } };
   useTick(!!a && !a.endedAt && !!a.startedAt);
   if (c.monitor) return (
     <div id="callbar"><div className="cb"><div className="row between">
@@ -130,16 +138,35 @@ export function CallBar() {
     </div></div></div>
   );
   if (!a || pathname === '/dialer') return null;
+  const ended = a.state === 'ended';
+  const live = a.live && !ended;
+  const name = callName(a);
+  const close = ended ? <button className="icon-btn cb-x" onClick={c.dismiss} aria-label="Close" title="Close"><Icon name="x" className="sm" /></button> : null;
+  if (min) return (
+    <div id="callbar" className="min" role="region" aria-label="Call in progress"><div className="cb cb-min">
+      <span className={`dot ${ended ? 'offline' : 'available'}`} />
+      <button className="cb-min-who" onClick={() => setMin(false)} title="Show call controls"><b>{name}</b><small>{ended ? 'Call ended' : c.held ? 'On hold' : stateText(a)}</small></button>
+      <span className="call-timer">{dur(c.elapsed())}</span>
+      {live && <button className="icon-btn cb-x" onClick={c.toggleMute} aria-label={c.muted ? 'Unmute' : 'Mute'} aria-pressed={c.muted}><Icon name={c.muted ? 'micoff' : 'mic'} className="sm" /></button>}
+      {live && <button className="icon-btn cb-x danger" onClick={c.hangUp} aria-label="End call" title="End call"><Icon name="hang" className="sm" /></button>}
+      {a.state === 'manual' && <button className="icon-btn cb-x danger" onClick={c.endManual} aria-label="End call"><Icon name="hang" className="sm" /></button>}
+      <button className="icon-btn cb-x" onClick={() => setMin(false)} aria-label="Expand call controls" title="Expand"><Icon name="up" className="sm" /></button>
+      {close}
+    </div></div>
+  );
   return (
-    <div id="callbar" role="region" aria-label="Call in progress"><div className="cb">
-      <div className="row between">
-        <div className="call-state connected" style={{ minWidth: 0 }}>{a.state !== 'ended' && <span className="pulse" />}
-          <div style={{ minWidth: 0 }}><b>{callName(a)}</b><small style={{ display: 'block', opacity: 0.75 }}>{stateText(a)}</small></div></div>
-        <div className="row">{a.state === 'connected' && a.live && <span className="rec">REC</span>}<span className="call-timer">{dur(c.elapsed())}</span></div>
+    <div id="callbar" role="region" aria-label="Call in progress"><div className="cb cb-wide">
+      <div className="cb-who">
+        <small>{ended ? 'Call ended' : a.state === 'connected' ? (c.held ? 'On hold with' : 'Number connected to:') : stateText(a)}</small>
+        <b title={pretty(a.number)}>{name}</b>
+        {a.lead ? <small className="mono">{pretty(a.number)}</small> : a.transfer || a.handedOff ? <small>{stateText(a)}</small> : null}
       </div>
-      <div className="row between">
-        <CallControls />
-        <button className="btn" onClick={() => navigate('/dialer')}>{a.state === 'ended' ? 'Log result' : 'Open dialer'}</button>
+      <div className="cb-time">{a.state === 'connected' && a.live && <span className="rec">REC</span>}<span className="call-timer">{dur(c.elapsed())}</span></div>
+      <CallControls bar />
+      <div className="cb-end">
+        {(ended || a.state === 'manual') && a.lead && <button className="btn cbtn primary" onClick={() => navigate('/dialer')}>Log result</button>}
+        <button className="icon-btn cb-x" onClick={() => setMin(true)} aria-label="Minimize" title="Minimize"><Icon name="down" className="sm" /></button>
+        {close}
       </div>
     </div></div>
   );

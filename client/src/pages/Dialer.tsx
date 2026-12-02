@@ -11,6 +11,7 @@ import { useOpenLead } from '../lib/leadLink';
 import { Icon } from '../components/Icon';
 import { Avatar, Bar, Modal, PageHead, StagePill } from '../components/ui';
 import { SpeedDial } from '../components/SpeedDial';
+import { useToast } from '../lib/toast';
 import { WonModal } from '../components/WonModal';
 import { DialPad } from '../components/DialPad';
 import { NewLeadModal } from '../components/NewLeadModal';
@@ -26,6 +27,7 @@ const LABEL = { new: 'New lead', callback: 'Call-back', followup: 'Follow-up', r
 export function Dialer() {
   const { me, isAdmin, isSuperAdmin } = useMe();
   const c = useCalls();
+  const toast = useToast();
   const openLead = useOpenLead();
   const settings = usePublicSettings();
   const dash = useQuery({ queryKey: ['dashboard'], queryFn: () => api<{ callsToday: number }>('/dashboard') });
@@ -42,13 +44,13 @@ export function Dialer() {
   const callId = params.get('call');
   const dialParam = params.get('dial');
   useEffect(() => {
-    if (!dialParam || a) return;
+    if (!dialParam || (a && a.state !== 'ended')) return;
     setParams((p) => { p.delete('dial'); return p; }, { replace: true });
     void c.callNumber(dialParam);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dialParam]);
   useEffect(() => {
-    if (!callId || a) return;
+    if (!callId || (a && a.state !== 'ended')) return;
     setParams((p) => { p.delete('call'); return p; }, { replace: true });
     api<Lead>(`/leads/${callId}`).then((l) => c.callLead(l)).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -64,7 +66,7 @@ export function Dialer() {
     <>
       <PageHead title="Dialer" sub="Queue order: new leads → requested call-backs → follow-ups due today → no-answer retries."
         actions={<>
-          <button className="btn" disabled={!!a} onClick={() => { setPadErr(''); setPad(true); }}><Icon name="phone" className="sm" />Dial pad</button>
+          <button className="btn" disabled={!!a && a.state !== 'ended'} onClick={() => { setPadErr(''); setPad(true); }}><Icon name="phone" className="sm" />Dial pad</button>
           <button className="btn" onClick={() => setSpeed(true)}><Icon name="grid" className="sm" />Speed dial</button>
         </>} />
       <div className="dialer">
@@ -155,7 +157,7 @@ export function Dialer() {
                   <div key={x.lead.id} className={`q-item ${items[0] === x ? 'next' : ''}`}>
                     <div className="grow" style={{ cursor: 'pointer' }} onClick={() => openLead(x.lead.id)}><b>{fullName(x.lead)}</b><small>{LABEL[x.bucket]}{x.bucket === 'callback' && x.lead.followUpAt ? ` ${ftime(x.lead.followUpAt)}` : ''} · {x.lead.line}</small></div>
                     {items[0] === x && <span className="tag">Next</span>}
-                    <button className="icon-btn call sm" disabled={!!a || c.busy} onClick={() => void c.callLead(x.lead)} aria-label={`Call ${fullName(x.lead)}`}><Icon name="phone" className="sm" /></button>
+                    <button className="icon-btn call sm" disabled={(!!a && a.state !== 'ended') || c.busy} onClick={() => void c.callLead(x.lead)} aria-label={`Call ${fullName(x.lead)}`}><Icon name="phone" className="sm" /></button>
                   </div>
                 ))}
                 {list.length > 8 && <div className="q-item"><small className="muted">+{list.length - 8} more</small></div>}
@@ -164,7 +166,7 @@ export function Dialer() {
           })}
         </section>
       </div>
-      {speed && <SpeedDial onClose={() => setSpeed(false)} onCall={(l) => { setSpeed(false); if (!a) void c.callLead(l); }} onDial={(n) => { setSpeed(false); if (!a) void dial(n); }} />}
+      {speed && <SpeedDial onClose={() => setSpeed(false)} onCall={(l) => { setSpeed(false); void c.callLead(l); }} onDial={(n) => { setSpeed(false); void c.callNumber(n).then((e) => { if (e) toast(e, 'alert'); }); }} />}
       {pad && <Modal title={a ? callName(a) : 'Dial pad'} onClose={() => setPad(false)}>
         {a ? <div className="stack" style={{ gap: 12 }}>
           <div className="row between">

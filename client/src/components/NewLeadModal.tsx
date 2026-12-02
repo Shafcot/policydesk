@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
 import { LINES, type Lead } from '../lib/domain';
-import { useLookups } from '../lib/hooks';
+import { useLookups, useTeam } from '../lib/hooks';
 import { useToast } from '../lib/toast';
 import { Modal } from './ui';
 
@@ -12,14 +12,15 @@ export function NewLeadModal({ onClose, initial, assignToMe, onCreated, note }: 
   const qc = useQueryClient();
   const toast = useToast();
   const lookups = useLookups();
-  const [f, setF] = useState({ firstName: '', lastName: '', phone: '', email: '', company: '', line: 'Auto', source: '', ...initial });
+  const team = useTeam();
+  const [f, setF] = useState({ firstName: '', lastName: '', phone: '', email: '', company: '', line: 'Auto', source: '', agentId: '', ...initial });
   const [err, setErr] = useState('');
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const save = useMutation({
-    mutationFn: () => api<Lead>('/leads', { method: 'POST', json: { ...f, source: f.source || lookups.data?.sources[0]?.name || 'Manual', ...(assignToMe ? { assignToMe: true } : {}) } }),
+    mutationFn: () => api<Lead>('/leads', { method: 'POST', json: { ...f, source: f.source || 'Manual', ...(assignToMe && !f.agentId ? { assignToMe: true } : {}) } }),
     onSuccess: (l) => {
       qc.invalidateQueries({ queryKey: ['leads'] }); qc.invalidateQueries({ queryKey: ['dashboard'] }); qc.invalidateQueries({ queryKey: ['notifications'] });
-      toast(assignToMe ? `${l.firstName} ${l.lastName} added to your leads.` : `${l.firstName} ${l.lastName} added${l.agentId ? ' and assigned' : '. No agent matched, so it is waiting in intake'}.`, 'users');
+      toast(f.agentId ? `${l.firstName} ${l.lastName} added and assigned.` : assignToMe ? `${l.firstName} ${l.lastName} added to your leads.` : `${l.firstName} ${l.lastName} added${l.agentId ? ' and assigned' : '. No agent matched, so it is waiting in intake'}.`, 'users');
       if (onCreated) onCreated(l); else onClose();
     },
     onError: (e) => setErr(e instanceof ApiError ? e.message : 'Could not create the lead'),
@@ -33,10 +34,17 @@ export function NewLeadModal({ onClose, initial, assignToMe, onCreated, note }: 
         <div className="field"><label htmlFor="nl-phone">Phone</label><input id="nl-phone" className="input" required minLength={7} value={f.phone} onChange={set('phone')} placeholder="(512) 555-0123" /></div>
         <div className="field"><label htmlFor="nl-email">Email</label><input id="nl-email" className="input" type="email" value={f.email} onChange={set('email')} /></div>
         <div className="field"><label htmlFor="nl-line">Line of insurance</label><select id="nl-line" className="input" value={f.line} onChange={set('line')}>{LINES.map((l) => <option key={l}>{l}</option>)}</select></div>
-        <div className="field"><label htmlFor="nl-source">Source</label><select id="nl-source" className="input" value={f.source} onChange={set('source')}>{(lookups.data?.sources ?? []).map((s) => <option key={s.id}>{s.name}</option>)}</select></div>
+        <div className="field"><label htmlFor="nl-source">Source</label><select id="nl-source" className="input" required value={f.source} onChange={set('source')}>
+          <option value="" disabled>Choose a source…</option>
+          {[...new Map((lookups.data?.sources ?? []).map((s) => [s.name.toLowerCase(), s])).values()].sort((a, b) => a.name.localeCompare(b.name)).map((s) => <option key={s.id}>{s.name}</option>)}
+        </select></div>
+        <div className="field full"><label htmlFor="nl-agent">Assign to</label><select id="nl-agent" className="input" value={f.agentId} onChange={set('agentId')}>
+          <option value="">{assignToMe ? 'Me' : 'Automatically (agency rule)'}</option>
+          {(team.data ?? []).filter((u) => u.active !== false).sort((a, b) => a.name.localeCompare(b.name)).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+        </select></div>
         <div className="field full"><label htmlFor="nl-company">Company (commercial)</label><input id="nl-company" className="input" value={f.company} onChange={set('company')} /></div>
       </form>
-      <p className="help">{note ?? 'The lead lands in intake and auto-assigns by the agency’s rule.'}</p>
+      <p className="help">{f.agentId ? 'The lead goes straight to the person you picked.' : note ?? 'The lead lands in intake and auto-assigns by the agency’s rule.'}</p>
       {err && <p className="optout">{err}</p>}
     </Modal>
   );

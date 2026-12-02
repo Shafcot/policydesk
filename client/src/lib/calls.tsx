@@ -70,6 +70,10 @@ type Ctx = {
   decline: () => void;
   hangUp: () => void;
   toggleMute: () => void;
+  /** Customer on hold (hears music). */
+  held: boolean; toggleHold: () => Promise<void>;
+  /** Voicemail drop: leaves the agency's recorded message on their voicemail, ends the call and logs "Voicemail". */
+  dropVoicemail: () => Promise<void>;
   sendDigits: (d: string) => void;
   /** Logs the call; `bad` also marks the lead as a bad lead (bad number, unreachable, DNS, DNC). */
   logResult: (r: CallResult, bad?: BadReason) => Promise<void>;
@@ -124,6 +128,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const setActive = useCallback((v: ActiveCall | null | ((a: ActiveCall | null) => ActiveCall | null)) => {
     setActiveState((prev) => { const next = typeof v === 'function' ? v(prev) : v; activeRef.current = next; return next; });
   }, []);
+  const [held, setHeld] = useState(false);
   const [muted, setMuted] = useState(false);
   const [note, setNote] = useState('');
   const [auto, setAuto] = useState(false);
@@ -306,6 +311,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   const callLead = useCallback(async (l: Lead) => {
     if (activeRef.current && activeRef.current.state !== 'ended') { toast('Finish the current call first', 'alert'); return; }
+    if (activeRef.current) { setActive(null); callRef.current = null; } // a finished call still on screen gives way to the new one
     try {
       setBusy(true);
       await api(`/leads/${l.id}/lock`, { method: 'POST' });
@@ -316,6 +322,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   }, [startLive, toast]);
 
   const dialTyped = useCallback(async (number: string) => {
+    if (activeRef.current?.state === 'ended') { setActive(null); callRef.current = null; }
     setNote('');
     await startLive({ lead: null, number, direction: 'out' }, { to: number });
   }, [startLive]);
@@ -381,7 +388,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const reset = useCallback(() => {
     // Manual and RingCentral calls set "on a call" from the browser, so the browser sets it back too.
     const wasLocal = activeRef.current && (!activeRef.current.live || !!rcCall.current);
-    setActive(null); callRef.current = null; rcCall.current = null; rcWarm.current = null; setMuted(false); setNote('');
+    setActive(null); callRef.current = null; rcCall.current = null; rcWarm.current = null; setMuted(false); setHeld(false); setNote('');
     if (wasLocal) void setStatus('available');
   }, [setActive, setStatus]);
 
@@ -408,8 +415,32 @@ export function CallProvider({ children }: { children: ReactNode }) {
     } catch (e) { toast(err(e), 'alert'); }
   }, [elapsed, note, qc, reset, toast]);
 
+  const dropVoicemail = useCallback(async () => {
+    const a = activeRef.current;
+    if (!a || a.state !== 'connected') return;
+    if (!a.liveCallId) { toast('Voicemail drop works on calls made in the browser', 'alert'); return; }
+    try {
+      await api(`/calls/live/${a.liveCallId}/voicemail`, { method: 'POST' });
+      setActive((x) => (x ? { ...x, state: 'ended', endedAt: x.endedAt ?? Date.now() } : x));
+      if (a.lead) await logResult('voicemail'); else toast('Voicemail left');
+    } catch (e) { toast(err(e), 'alert'); }
+  }, [logResult, setActive, toast]);
+
   const attachLead = useCallback((l: Lead) => { setActive((a) => (a ? { ...a, lead: l, state: a.state === 'manual' ? 'ended' : a.state, endedAt: a.endedAt ?? Date.now() } : a)); qc.invalidateQueries({ queryKey: ['queue'] }); }, [setActive, qc]);
   const dismiss = useCallback(() => reset(), [reset]);
+
+  const toggleHold = useCallback(async () => {
+    const a = activeRef.current;
+    if (!a || a.state !== 'connected') return;
+    const next = !held;
+    try {
+      if (rcCall.current) { if (next) await rcCall.current.hold(); else await rcCall.current.unhold(); }
+      else if (a.liveCallId) await api(`/calls/live/${a.liveCallId}/hold`, { method: 'POST', json: { hold: next } });
+      else { toast('Hold works on calls made in the browser', 'alert'); return; }
+      setHeld(next);
+      toast(next ? 'On hold. They hear music' : 'Back on the call');
+    } catch (e) { toast(err(e), 'alert'); }
+  }, [held, toast]);
 
   /* ---- transfers ---- */
   const transfer = useCallback(async (mode: 'warm' | 'blind' | 'add', target: { userId?: string; number?: string }) => {
@@ -507,7 +538,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   const value: Ctx = {
     voiceReady, phone, reloadPhone, active, muted, note, setNote, auto, setAuto, nextIn, callNextNow: () => { firstRef.current = true; setSkipTick((x) => x + 1); }, queue, queueMine, setQueueMine, incoming, monitor, won, clearWon: () => setWon(null), busy, elapsed,
-    callLead, callNumber, redial, answer, decline, hangUp, toggleMute, sendDigits, logResult, attachLead, dismiss, endManual,
+    callLead, callNumber, redial, answer, decline, hangUp, toggleMute, held, toggleHold, dropVoicemail, sendDigits, logResult, attachLead, dismiss, endManual,
     transfer, completeTransfer, cancelTransfer, listen, stopListening,
   };
   return <C.Provider value={value}>{children}</C.Provider>;

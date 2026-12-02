@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { celebrateSale } from './Celebration';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
 import { LINES, fullName, type Lead } from '../lib/domain';
@@ -19,6 +20,7 @@ export function WonModal({ lead, onClose }: { lead: Lead; onClose: () => void })
   const save = useMutation({
     mutationFn: () => api(`/leads/${lead.id}/won`, { method: 'POST', json: { ...f, carrier: f.carrier || lookups.data?.carriers[0], premium: Number(f.premium) } }),
     onSuccess: () => {
+      celebrateSale();
       ['leads', 'lead', 'dashboard', 'notifications'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       toast(`${fullName(lead)} is now a customer. Sale recorded and review request queued.`, 'dollar');
       onClose();
