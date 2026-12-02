@@ -55,6 +55,8 @@ type Ctx = {
   /** Power dialer: seconds until the next call is dialed (null when not counting down). */
   nextIn: number | null; callNextNow: () => void;
   queue: QueueItem[];
+  /** Power dialer: only the user's own leads (otherwise the whole team's). */
+  queueMine: boolean; setQueueMine: (v: boolean) => void;
   incoming: Incoming | null;
   monitor: Monitor | null;
   won: Lead | null; clearWon: () => void;
@@ -132,7 +134,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [won, setWon] = useState<Lead | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const queueQ = useQuery({ queryKey: ['queue'], queryFn: () => api<QueueItem[]>('/leads/queue/mine'), refetchInterval: 30_000, enabled: !!user });
+  const [queueMine, setQueueMineState] = useState(() => { try { return localStorage.getItem('bliss.queueMine') === '1'; } catch { return false; } });
+  const setQueueMine = useCallback((v: boolean) => { setQueueMineState(v); try { localStorage.setItem('bliss.queueMine', v ? '1' : '0'); } catch { /* private window */ } }, []);
+  const queueQ = useQuery({ queryKey: ['queue', queueMine], queryFn: () => api<QueueItem[]>(`/leads/queue/mine${queueMine ? '?mine=1' : ''}`), refetchInterval: 30_000, enabled: !!user });
   const queue = (queueQ.data ?? []).filter((x) => x.lead.id !== active?.lead?.id);
 
   const setStatus = useCallback(async (status: 'available' | 'oncall') => {
@@ -502,7 +506,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   }, [auto, active, busy, queueQ.data, skipTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const value: Ctx = {
-    voiceReady, phone, reloadPhone, active, muted, note, setNote, auto, setAuto, nextIn, callNextNow: () => { firstRef.current = true; setSkipTick((x) => x + 1); }, queue, incoming, monitor, won, clearWon: () => setWon(null), busy, elapsed,
+    voiceReady, phone, reloadPhone, active, muted, note, setNote, auto, setAuto, nextIn, callNextNow: () => { firstRef.current = true; setSkipTick((x) => x + 1); }, queue, queueMine, setQueueMine, incoming, monitor, won, clearWon: () => setWon(null), busy, elapsed,
     callLead, callNumber, redial, answer, decline, hangUp, toggleMute, sendDigits, logResult, attachLead, dismiss, endManual,
     transfer, completeTransfer, cancelTransfer, listen, stopListening,
   };

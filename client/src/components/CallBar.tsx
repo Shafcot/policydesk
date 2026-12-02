@@ -3,6 +3,10 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import type { LeadDetail } from '../lib/domain';
+import { fdt } from '../lib/format';
+import { Composer } from './Composer';
+import { NewMessage } from '../pages/Inbox';
 import { api } from '../lib/api';
 import { useCalls, useTick, type ActiveCall } from '../lib/calls';
 import { fullName } from '../lib/domain';
@@ -27,6 +31,7 @@ export function CallControls({ compact, keysOpen }: { compact?: boolean; keysOpe
   const a = c.active;
   const [keys, setKeys] = useState(!!keysOpen);
   const [xfer, setXfer] = useState<false | 'warm' | 'add'>(false);
+  const [msg, setMsg] = useState<false | 'sms' | 'email'>(false);
   if (!a) return null;
   const live = a.live && a.state !== 'ended';
   return (
@@ -37,6 +42,8 @@ export function CallControls({ compact, keysOpen }: { compact?: boolean; keysOpe
           <button className="btn danger" onClick={c.hangUp}><Icon name="hang" className="sm" />Hang up</button>
           <button className="btn" onClick={c.toggleMute} aria-pressed={c.muted}>{c.muted ? 'Unmute' : 'Mute'}</button>
           {a.state === 'connected' && <button className={`btn ${keys ? 'primary' : ''}`} onClick={() => setKeys(!keys)} aria-pressed={keys}><Icon name="grid" className="sm" />Keypad</button>}
+          <button className="btn" onClick={() => setMsg('sms')}><Icon name="msg" className="sm" />Text</button>
+          <button className="btn" onClick={() => setMsg('email')}><Icon name="mail" className="sm" />Email</button>
           {a.state === 'connected' && !a.transfer && <button className="btn" onClick={() => setXfer('add')}><Icon name="userplus" className="sm" />Add to call</button>}
           {a.state === 'connected' && !a.transfer && <button className="btn" onClick={() => setXfer('warm')}><Icon name="users" className="sm" />Transfer</button>}
           {a.transfer?.state === 'joined' && a.transfer.mode === 'warm' && <button className="btn primary" onClick={c.completeTransfer}>Complete transfer</button>}
@@ -46,8 +53,33 @@ export function CallControls({ compact, keysOpen }: { compact?: boolean; keysOpe
         {a.state === 'ended' && !a.handedOff && <button className="btn" onClick={c.redial}><Icon name="phone" className="sm" />Call again</button>}
       </div>
       {keys && a.state === 'connected' && <Keypad compact={compact ?? true} onKey={c.sendDigits} />}
+      {!live && <div className="row" style={{ marginTop: 6 }}>
+        <button className="btn sm" onClick={() => setMsg('sms')}><Icon name="msg" className="sm" />Text</button>
+        <button className="btn sm" onClick={() => setMsg('email')}><Icon name="mail" className="sm" />Email</button>
+      </div>}
       {xfer && <TransferModal initial={xfer} onClose={() => setXfer(false)} />}
+      {msg && <CallMessage call={a} channel={msg} onClose={() => setMsg(false)} />}
     </>
+  );
+}
+
+/** Text or email the person on the call without leaving it. Unknown numbers are saved as a lead when the message goes out. */
+function CallMessage({ call, channel: initial, onClose }: { call: ActiveCall; channel: 'sms' | 'email'; onClose: () => void }) {
+  const [channel, setChannel] = useState(initial);
+  const leadId = call.lead?.id;
+  const { data: l } = useQuery({ queryKey: ['lead', leadId], queryFn: () => api<LeadDetail>(`/leads/${leadId}`), enabled: !!leadId });
+  if (!leadId) return <NewMessage initialTo={channel === 'sms' ? pretty(call.number) : ''} initialChannel={channel} onClose={onClose} onSent={onClose} />;
+  const thread = (l?.messages ?? []).filter((m) => m.channel === channel).slice(-6);
+  return (
+    <Modal title={`${channel === 'sms' ? 'Text' : 'Email'} ${callName(call)}`} onClose={onClose}>
+      <div className="seg" style={{ marginBottom: 10 }}>{(['sms', 'email'] as const).map((k) => <button key={k} className={channel === k ? 'on' : ''} onClick={() => setChannel(k)}>{k === 'sms' ? 'Text' : 'Email'}</button>)}</div>
+      {!l ? <p className="muted">Loading…</p> : <>
+        {thread.length > 0 && <div className="thread" style={{ maxHeight: 220, overflow: 'auto', marginBottom: 10 }}>
+          {thread.map((m) => <div key={m.id} className={`bubble ${m.direction} ${channel === 'email' ? 'email' : ''}`}>{m.subject && <span className="subj">{m.subject}</span>}{m.body}<small>{fdt(m.createdAt)}</small></div>)}
+        </div>}
+        <Composer lead={l} channel={channel} />
+      </>}
+    </Modal>
   );
 }
 

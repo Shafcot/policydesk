@@ -7,7 +7,7 @@ import { BAD_REASONS, CALL_RESULTS, LINES, STAGES, lineType } from '../domain.js
 import { markBad } from '../services/badleads.js';
 import { ah, badRequest, forbidden } from '../lib/http.js';
 import { isManager, requireAdmin, type AuthedRequest } from '../middleware/auth.js';
-import { assertCanCall, getViewableLead, getVisibleLead, leadScope, viewScope } from '../services/scope.js';
+import { assertCanCall, getViewableLead, getVisibleLead, viewScope } from '../services/scope.js';
 import { getSettings, notify, pickAgent, recordCall, setStage } from '../services/rules.js';
 import { fire, stopRuns } from '../services/automation.js';
 import { emitLead } from '../services/realtime.js';
@@ -240,13 +240,21 @@ leadsRouter.get('/queue/mine', ah<AuthedRequest>(async (req, res) => {
   const st = await getSettings(req.user.agencyId);
   const eod = new Date(); eod.setHours(23, 59, 59, 999);
   const now = Date.now();
-  const rows = await db.select().from(leads).where(and(leadScope(req.user), isNull(leads.badReason), sql`${leads.phone} <> ''`, inArray(leads.stage, ['new', 'attempted', 'followup', 'ready', 'quoted', 'requote'])));
+  // Everyone dials the whole agency's leads (old ones included). `?mine=1` limits it to the user's own.
+  const mine = req.query.mine === '1' || req.query.mine === 'true';
+  const me = req.user.id, recent = Date.now() - 15 * 60e3;
+  const rows = (await db.select().from(leads).where(and(viewScope(req.user), ...(mine ? [eq(leads.agentId, req.user.id)] : []), isNull(leads.badReason), sql`${leads.phone} <> ''`, inArray(leads.stage, ['new', 'attempted', 'followup', 'ready', 'quoted', 'requote']))))
+    // Skip leads a teammate is on a call with, or called in the last 15 minutes, so two people don't ring the same person.
+    .filter((l) => (!l.lockedById || l.lockedById === me) && (l.lastCallById === me || !l.lastCallById || !l.lastAttemptAt || +l.lastAttemptAt < recent));
   const q: { bucket: string; lead: typeof rows[number] }[] = [];
   rows.filter((l) => l.stage === 'new' && l.attempts < st.attemptsDay1).sort((a, b) => +b.createdAt - +a.createdAt).forEach((lead) => q.push({ bucket: 'new', lead }));
   rows.filter((l) => l.stage === 'followup' && l.callbackRequested && l.followUpAt && +l.followUpAt <= +eod).sort((a, b) => +a.followUpAt! - +b.followUpAt!).forEach((lead) => q.push({ bucket: 'callback', lead }));
   rows.filter((l) => ['followup', 'ready', 'quoted', 'requote'].includes(l.stage) && !l.callbackRequested && l.followUpAt && +l.followUpAt <= +eod).sort((a, b) => +a.followUpAt! - +b.followUpAt!).forEach((lead) => q.push({ bucket: 'followup', lead }));
   rows.filter((l) => l.stage === 'attempted' && l.attempts < st.maxAttempts && (!l.lastAttemptAt || now - +l.lastAttemptAt > st.retryHours * 3600e3)).sort((a, b) => +(a.lastAttemptAt ?? 0) - +(b.lastAttemptAt ?? 0)).forEach((lead) => q.push({ bucket: 'retry', lead }));
-  res.json(q);
+  // Within each group: the user's own leads first, then unassigned ones, then teammates'.
+  const rank = (l: typeof rows[number]) => (l.agentId === me ? 0 : l.agentId ? 2 : 1);
+  const order = ['new', 'callback', 'followup', 'retry'];
+  res.json(q.map((x, i) => ({ x, i })).sort((a, b) => order.indexOf(a.x.bucket) - order.indexOf(b.x.bucket) || rank(a.x.lead) - rank(b.x.lead) || a.i - b.i).map(({ x }) => x));
 }));
 
 /**
