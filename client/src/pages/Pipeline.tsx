@@ -53,7 +53,7 @@ export function Pipeline() {
     <>
       <PageHead title="Pipeline" sub="Drag a card to change its stage. Call results move cards automatically."
         actions={<>
-          {isAdmin && <select className="input" style={{ width: 'auto' }} value={agent} onChange={(e) => setAgent(e.target.value)} aria-label="Agent"><option value="">All agents</option>{(team.data ?? []).filter((u) => u.role === 'agent').map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>}
+          {isAdmin && <select className="input" style={{ width: 'auto' }} value={agent} onChange={(e) => setAgent(e.target.value)} aria-label="Agent"><option value="">All agents</option>{(team.data ?? []).filter((u) => u.onReports !== false).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>}
           {isAdmin && <button className="btn" onClick={() => autoMove.mutate()}><Icon name="zap" className="sm" />Run auto-moves</button>}
         </>} />
       <div className="rules" style={{ marginBottom: 12 }}><span className="tag">Auto</span>Quoted or Lost for 5 months → Ready for Re-Quote<span className="tag">Auto</span>No contact after all call attempts → Recycled</div>

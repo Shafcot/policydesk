@@ -201,7 +201,7 @@ export function Sales() {
         actions={<button className="btn" onClick={() => downloadCsv('sales-ledger.csv', [['Date', 'Customer', 'Policy', 'Agent', 'Carrier', 'Line', 'Lead source', 'Premium'], ...rows.map((s) => [s.soldAt.slice(0, 10), s.customerName, s.policyNumber, s.agentName, s.carrier, s.line, s.source, s.premium])])}><Icon name="download" className="sm" />Export</button>} />
       <div className="filters" style={{ marginBottom: 12 }}>
         <select className="input" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month"><option value="">All months</option>{months.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select>
-        {isAdmin && <select className="input" value={agent} onChange={(e) => setAgent(e.target.value)} aria-label="Agent"><option value="">All agents</option>{(team.data ?? []).filter((u) => u.role === 'agent').map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>}
+        {isAdmin && <select className="input" value={agent} onChange={(e) => setAgent(e.target.value)} aria-label="Agent"><option value="">All agents</option>{(team.data ?? []).filter((u) => u.onReports !== false).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>}
       </div>
       <div className="kpis" style={{ gridTemplateColumns: 'repeat(3,minmax(0,1fr))' }}>
         <div className="kpi"><div className="eyebrow">Policies sold</div><b>{rows.length}</b></div>

@@ -106,7 +106,7 @@ adminRouter.get('/settings', ah<AuthedRequest>(async (req, res) => {
 
 const SettingsPatch = z.object({
   assignRule: z.enum(['round_robin', 'availability', 'line']), skipOffline: z.boolean(), skipAtLimit: z.boolean(),
-  attemptsDay1: z.number().int().min(1).max(20), attemptsPerDay: z.number().int().min(0).max(20), maxAttempts: z.number().int().min(1).max(50), retryHours: z.number().min(0).max(72), dialerDelaySec: z.number().int().min(0).max(300), voicemailDrop: z.string().max(600),
+  attemptsDay1: z.number().int().min(1).max(20), attemptsPerDay: z.number().int().min(0).max(20), maxAttempts: z.number().int().min(1).max(50), retryHours: z.number().min(0).max(72), dialerDelaySec: z.number().int().min(0).max(300), voicemailDrop: z.string().max(600), hiddenFromReports: z.array(z.string().uuid()).max(200),
   requoteMonths: z.number().int().min(1).max(24), autoRequote: z.boolean(), autoRecycle: z.boolean(),
   teamTarget: z.number().min(0), teamTargetVisible: z.boolean(),
   businessDays: Days, businessOpen: Hours, businessClose: Hours, timezone: z.string().min(3),

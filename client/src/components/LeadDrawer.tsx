@@ -94,7 +94,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
           <Icon name={l.lockedByName ? 'lock' : 'users'} className="sm" />
           {l.lockedByName
             ? <span><b>{l.lockedByName}</b> is on a call with this lead right now. Calling is locked.</span>
-            : <span>Owned by <b>{l.agentName ?? 'nobody yet'}</b> · last contact {ago(l.lastContactAt)}{l.lastCallByName ? ` by ${l.lastCallByName}` : ''}. Anyone on the team can call this lead.</span>}
+            : <span>Owned by <b>{l.agentName ?? 'nobody yet'}</b> · last call {ago([l.lastAttemptAt, l.lastContactAt].filter(Boolean).sort().at(-1) ?? null)}{l.lastCallByName ? ` by ${l.lastCallByName}` : ''}{l.attempts ? ` (${l.attempts} call${l.attempts === 1 ? '' : 's'}${l.lastContactAt ? '' : ', not reached yet'})` : ''}. Anyone on the team can call this lead.</span>}
         </div>
         <div className="row">
           <button className="btn primary" disabled={!l.phone || !!l.lockedByName || isBlockingBad(l.badReason) || (!!calls.active && calls.active.state !== 'ended')} onClick={() => void calls.callLead(l)}><Icon name="phone" className="sm" />Call {l.phone}</button>

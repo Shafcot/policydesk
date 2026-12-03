@@ -144,6 +144,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const queueQ = useQuery({ queryKey: ['queue', queueMine], queryFn: () => api<QueueItem[]>(`/leads/queue/mine${queueMine ? '?mine=1' : ''}`), refetchInterval: 30_000, enabled: !!user });
   // Leads called from this screen in the last 15 minutes stay out of the queue, even before the server list refreshes.
   const recentRef = useRef(new Map<string, number>());
+  /** A finished call closed without a result still counts: if nobody answered, it's logged as No answer. */
+  const logIfUnanswered = (a: ActiveCall | null) => {
+    if (!a?.lead || a.state !== 'ended' || a.startedAt || a.handedOff) return;
+    void api(`/leads/${a.lead.id}/calls`, { method: 'POST', json: { result: 'no_answer', durationSec: 0, ...(a.liveCallId ? { liveCallId: a.liveCallId } : {}) } })
+      .then(() => ['queue', 'leads', 'lead', 'dashboard'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))).catch(() => undefined);
+  };
   const queue = (queueQ.data ?? []).filter((x) => x.lead.id !== active?.lead?.id && !((recentRef.current.get(x.lead.id) ?? 0) > Date.now() - 15 * 60e3));
 
   const setStatus = useCallback(async (status: 'available' | 'oncall') => {
@@ -313,7 +319,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   const callLead = useCallback(async (l: Lead) => {
     if (activeRef.current && activeRef.current.state !== 'ended') { toast('Finish the current call first', 'alert'); return; }
-    if (activeRef.current) { setActive(null); callRef.current = null; } // a finished call still on screen gives way to the new one
+    if (activeRef.current) { logIfUnanswered(activeRef.current); setActive(null); callRef.current = null; } // a finished call still on screen gives way to the new one
     recentRef.current.set(l.id, Date.now());
     try {
       setBusy(true);
@@ -325,7 +331,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   }, [startLive, toast]);
 
   const dialTyped = useCallback(async (number: string) => {
-    if (activeRef.current?.state === 'ended') { setActive(null); callRef.current = null; }
+    if (activeRef.current?.state === 'ended') { logIfUnanswered(activeRef.current); setActive(null); callRef.current = null; }
     setNote('');
     await startLive({ lead: null, number, direction: 'out' }, { to: number });
   }, [startLive]);
@@ -430,7 +436,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   }, [logResult, setActive, toast]);
 
   const attachLead = useCallback((l: Lead) => { setActive((a) => (a ? { ...a, lead: l, state: a.state === 'manual' ? 'ended' : a.state, endedAt: a.endedAt ?? Date.now() } : a)); qc.invalidateQueries({ queryKey: ['queue'] }); }, [setActive, qc]);
-  const dismiss = useCallback(() => reset(), [reset]);
+  const dismiss = useCallback(() => { logIfUnanswered(activeRef.current); reset(); }, [reset]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleHold = useCallback(async () => {
     const a = activeRef.current;
