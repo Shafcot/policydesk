@@ -6,7 +6,7 @@ import { users } from '../db/schema.js';
 import { AGENT_STATUSES } from '../domain.js';
 import { ah } from '../lib/http.js';
 import type { AuthedRequest } from '../middleware/auth.js';
-import { callsTodayByUser } from '../services/rules.js';
+import { callsTodayByUser, getSettings } from '../services/rules.js';
 import { updateReturning } from '../db/helpers.js';
 import { publicUser } from './auth.js';
 
@@ -16,7 +16,8 @@ export const usersRouter = Router();
 usersRouter.get('/', ah<AuthedRequest>(async (req, res) => {
   const list = await db.query.users.findMany({ where: and(eq(users.agencyId, req.user.agencyId), eq(users.active, true)), orderBy: asc(users.name) });
   const today = await callsTodayByUser(req.user.agencyId);
-  res.json(list.map((u) => ({ ...publicUser(u), invited: !!u.inviteToken, callsToday: today.get(u.id) ?? 0 })));
+  const hidden = new Set((await getSettings(req.user.agencyId)).hiddenFromReports ?? []);
+  res.json(list.map((u) => ({ ...publicUser(u), invited: !!u.inviteToken, callsToday: today.get(u.id) ?? 0, onReports: !hidden.has(u.id) })));
 }));
 
 usersRouter.patch('/me/status', ah<AuthedRequest>(async (req, res) => {

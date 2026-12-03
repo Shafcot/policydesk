@@ -39,6 +39,8 @@ export type User = {
   id: string; agencyId: string; name: string; email: string; phone: string | null; role: Role; status: AgentStatus;
   lines: string[]; hoursStart: string; hoursEnd: string; daysOff: string[]; minCallsPerDay: number; maxCallsPerDay: number;
   monthlyTarget: number; active: boolean; createdAt: string; callsToday?: number; invited?: boolean; bookingSlug: string | null; notifyByEmail: boolean; twilioNumber?: string | null; calendarEmail?: string | null;
+  /** On reports, targets and leaderboards (everyone, unless the Super Admin switched them off). */
+  onReports?: boolean;
 };
 export type Agency = { id: string; name: string; brandName: string; brandColor: string | null; logoUrl: string | null };
 

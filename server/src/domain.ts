@@ -67,6 +67,8 @@ export type AgencySettings = {
   retryHours: number;
   /** Power dialer: seconds to wait after a call is logged before dialing the next lead. */
   dialerDelaySec: number;
+  /** Users kept off reports, targets and leaderboards (e.g. a support login). Everyone else active is on them. */
+  hiddenFromReports: string[];
   /** What "Voicemail" on the call bar leaves on the customer's voicemail. Empty = the built-in message. */
   voicemailDrop: string;
   requoteMonths: number;
@@ -125,6 +127,7 @@ export const DEFAULT_SETTINGS: AgencySettings = {
   maxAttempts: 8,
   retryHours: 2,
   dialerDelaySec: 20,
+  hiddenFromReports: [],
   voicemailDrop: '',
   requoteMonths: 5,
   autoRequote: true,

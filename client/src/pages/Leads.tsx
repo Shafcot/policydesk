@@ -19,7 +19,7 @@ const EMPTY: Filters = { q: '', stage: '', source: '', agent: '', line: '', type
 
 function exportCsv(rows: Lead[], team: Map<string, string>) {
   const head = ['Name', 'Company', 'Phone', 'Email', 'Stage', 'Source', 'Line', 'Type', 'Agent', 'Created', 'Last contact', 'Attempts', 'Bad lead'];
-  const lines = rows.map((l) => [fullName(l), l.company, l.phone, l.email, STG[l.stage].n, l.source, l.line, l.type, l.agentId ? team.get(l.agentId) : 'Unassigned', l.createdAt.slice(0, 10), l.lastContactAt?.slice(0, 10), l.attempts, l.badReason ? BAD[l.badReason].n : '']);
+  const lines = rows.map((l) => [fullName(l), l.company, l.phone, l.email, STG[l.stage].n, l.source, l.line, l.type, l.agentId ? team.get(l.agentId) : 'Unassigned', l.createdAt.slice(0, 10), lastTouch(l)?.slice(0, 10), l.attempts, l.badReason ? BAD[l.badReason].n : '']);
   const csv = [head, ...lines].map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
@@ -129,7 +129,7 @@ export function Leads() {
                     : l.agentId ? <div className="who"><Avatar name={names.get(l.agentId) ?? '?'} color={colorFor(l.agentId)} size="sm" /><span>{(names.get(l.agentId) ?? '').split(' ')[0]}</span></div>
                       : <Pill color="--warn">Unassigned</Pill>}
                 </td>
-                <td className="muted">{tab === 'intake' ? ago(l.createdAt) : ago(l.lastContactAt)}</td>
+                <td className="muted">{tab === 'intake' ? ago(l.createdAt) : <LastContact l={l} />}</td>
                 <td style={overdue ? { color: 'var(--bad)', fontWeight: 600 } : undefined} className={overdue ? '' : 'muted'}>{['won', 'lost', 'recycled'].includes(l.stage) ? '—' : fdt(l.followUpAt)}</td>
                 <td><div className="row" style={{ gap: 4 }}>{l.badReason && <Pill color={BAD[l.badReason].c}>{BAD[l.badReason].n}</Pill>}{(l.flags ?? []).map((x) => <Pill key={x} color="--warn">{x === 'duplicate' ? 'Duplicate' : x === 'missing_phone' ? 'No phone' : 'No email'}</Pill>)}</div></td>
                 {isSuperAdmin && <td className="r" onClick={(e) => e.stopPropagation()}><button className="icon-btn sm danger-icon" onClick={() => setDeleteOne({ id: l.id, name: fullName(l) })} aria-label={`Delete ${fullName(l)}`} title="Delete lead"><Icon name="trash" className="sm" /></button></td>}
@@ -162,4 +162,12 @@ export function Leads() {
       {importing && <ImportLeads onClose={() => setImporting(false)} />}
     </>
   );
+}
+
+/** Latest call attempt (answered or not); Last contact used to change only when someone picked up. */
+const lastTouch = (l: Lead) => [l.lastAttemptAt, l.lastContactAt].filter(Boolean).sort().at(-1) ?? null;
+function LastContact({ l }: { l: Lead }) {
+  const t = lastTouch(l);
+  if (!t) return <>Never</>;
+  return <span style={{ display: 'grid', lineHeight: 1.25 }}>{ago(t)}<small>{l.attempts} call{l.attempts === 1 ? '' : 's'}{l.lastContactAt ? '' : ' · not reached'}</small></span>;
 }

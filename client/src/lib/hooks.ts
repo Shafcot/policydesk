@@ -7,7 +7,7 @@ export type Lookups = { sources: { id: string; name: string; costPerLead: number
 export const useLookups = () => useQuery({ queryKey: ['lookups'], queryFn: () => api<Lookups>('/meta/lookups'), staleTime: 30_000 });
 export const useTeam = () => useQuery({
   queryKey: ['users'],
-  queryFn: async () => { const list = await api<User[]>('/users'); registerTeamColors(list.filter((u) => u.role === 'agent').map((u) => u.id)); return list; },
+  queryFn: async () => { const list = await api<User[]>('/users'); registerTeamColors(list.filter((u) => u.onReports !== false).map((u) => u.id)); return list; },
   staleTime: 60_000,
 });
 

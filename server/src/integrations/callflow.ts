@@ -133,7 +133,8 @@ callWebhooks.post('/voice', form, requireTwilioSignature, ah(async (req, res) =>
   }
   const to = typed ?? toE164(lead?.phone);
   if (!to) return refuse('This lead has no valid phone number.');
-  if (lead) await db.update(leads).set({ lockedById: user.id }).where(eq(leads.id, lead.id));
+  // The attempt shows on the lead (Last contact) as soon as it is dialled, even if no result gets logged.
+  if (lead) await db.update(leads).set({ lockedById: user.id, lastAttemptAt: new Date(), lastCallById: user.id }).where(eq(leads.id, lead.id));
   const [c] = await insertReturning(db, liveCalls, { agencyId: user.agencyId, direction: 'out', agentId: user.id, agentCallSid: agentSid, logCallSid: agentSid, customerNumber: to, leadId: lead?.id ?? null });
   await setOnCall(user.id, true);
   joinRoom(vr, c.id, { label: 'agent' });

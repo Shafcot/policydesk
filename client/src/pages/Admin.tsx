@@ -92,6 +92,7 @@ function UserModal({ user, onClose, onInvited }: { user: User | null; onClose: (
     minCallsPerDay: user?.minCallsPerDay ?? 50, maxCallsPerDay: user?.maxCallsPerDay ?? 100,
     calendarEmail: user?.calendarEmail ?? '',
   });
+  const [onReports, setOnReports] = useState(user?.onReports !== false);
   const toggle = (k: 'lines' | 'daysOff', v: string) => setF({ ...f, [k]: f[k].includes(v) ? f[k].filter((x) => x !== v) : [...f[k], v] });
   // Phone number: keep, none, one from the list (new or already used), or buy a new one.
   const nums = useNumbers();
@@ -110,10 +111,16 @@ function UserModal({ user, onClose, onInvited }: { user: User | null; onClose: (
         ? await api(`/admin/users/${user.id}`, { method: 'PATCH', json: { name: f.name, ...(isSuperAdmin ? { email: f.email.trim(), role: f.role } : {}), lines: f.lines, hoursStart: f.hoursStart, hoursEnd: f.hoursEnd, daysOff: f.daysOff, minCallsPerDay: f.minCallsPerDay, maxCallsPerDay: f.maxCallsPerDay, calendarEmail: f.calendarEmail.trim() || null } })
         : await api<{ inviteLink: string; user: { id: string } }>('/admin/users/invite', { method: 'POST', json: { name: f.name, email: f.email, role: f.role, lines: f.lines, hoursStart: f.hoursStart, hoursEnd: f.hoursEnd, minCallsPerDay: f.minCallsPerDay, maxCallsPerDay: f.maxCallsPerDay } });
       const id = user?.id ?? (r as { user: { id: string } }).user.id;
+      if (isSuperAdmin && user && onReports !== (user.onReports !== false)) {
+        const cur = await api<SettingsResp>('/admin/settings');
+        const hidden = new Set(cur.settings.hiddenFromReports ?? []);
+        if (onReports) hidden.delete(id); else hidden.add(id);
+        await api('/admin/settings', { method: 'PATCH', json: { settings: { hiddenFromReports: [...hidden] } } });
+      }
       try { await applyNumber(id); } catch (e) { toast(`${user ? 'Saved' : 'User created'}, but the phone number wasn’t set: ${err(e)}`, 'alert'); }
       return r;
     },
-    onSuccess: (r) => { ['users', 'numbers'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); onClose(); if (!user) onInvited((r as { inviteLink: string }).inviteLink); else toast('User updated'); },
+    onSuccess: (r) => { ['users', 'numbers', 'reports', 'targets', 'dashboard'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); onClose(); if (!user) onInvited((r as { inviteLink: string }).inviteLink); else toast('User updated'); },
     onError: (e) => toast(err(e), 'alert'),
   });
   return (
@@ -137,6 +144,7 @@ function UserModal({ user, onClose, onInvited }: { user: User | null; onClose: (
           {pick === 'buy' && <BuySearch value={buyNumber} onPick={setBuyNumber} />}
         </div>}
         {user && <div className="field full"><label htmlFor="u-cal">Outlook calendar email (optional)</label><input id="u-cal" className="input" type="email" placeholder={user.email} value={f.calendarEmail} onChange={(e) => setF({ ...f, calendarEmail: e.target.value })} /><small className="help">Only if their Microsoft 365 mailbox differs from their sign-in email. Used for Outlook calendar sync.</small></div>}
+        {user && isSuperAdmin && <label className="field full row" style={{ gap: 8, alignItems: 'center' }}><input type="checkbox" checked={onReports} onChange={(e) => setOnReports(e.target.checked)} /><span>Show on reports, targets and leaderboards</span></label>}
         {user && <div className="field full"><label>Days off</label><div className="chips">{DAYS.map((d) => <button type="button" key={d} className={`chip ${f.daysOff.includes(d) ? 'on' : ''}`} onClick={() => toggle('daysOff', d)}>{d}</button>)}</div></div>}
       </div>
       {!user && <p className="help">You’ll get an invitation link to send. Permissions are checked on the server for every request.</p>}
@@ -149,7 +157,7 @@ function UserModal({ user, onClose, onInvited }: { user: User | null; onClose: (
 
 type Settings = {
   assignRule: 'round_robin' | 'availability' | 'line'; skipOffline: boolean; skipAtLimit: boolean;
-  attemptsDay1: number; attemptsPerDay: number; maxAttempts: number; retryHours: number; dialerDelaySec: number; voicemailDrop: string; requoteMonths: number; autoRequote: boolean; autoRecycle: boolean;
+  attemptsDay1: number; attemptsPerDay: number; maxAttempts: number; retryHours: number; dialerDelaySec: number; voicemailDrop: string; hiddenFromReports: string[]; requoteMonths: number; autoRequote: boolean; autoRecycle: boolean;
   teamTarget: number; teamTargetVisible: boolean; businessDays: string[]; businessOpen: string; businessClose: string; timezone: string;
   reviewLinks: { google: string; facebook: string; yelp: string }; optOutKeywords: string[];
   customFields: { key: string; label: string; type: 'text' | 'number' | 'date' }[]; reminderMinutes: number; screeningQuestions: string[];

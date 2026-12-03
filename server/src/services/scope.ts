@@ -1,6 +1,6 @@
-import { and, eq, type SQL } from 'drizzle-orm';
+import { and, asc, eq, type SQL } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { leads, type Lead, type User } from '../db/schema.js';
+import { leads, users, type Lead, type User } from '../db/schema.js';
 import { badRequest, forbidden, notFound } from '../lib/http.js';
 
 /** Row filter for leads the user may see: admins see the whole agency, agents only their own. */
@@ -31,4 +31,15 @@ export function assertCanCall(u: User, lead: Lead) {
   if (lead.lockedById && lead.lockedById !== u.id) throw forbidden('Another user is on a call with this lead');
   if (lead.phone.replace(/\D/g, '').length < 7) throw badRequest('This lead has no phone number yet. Add one to call.');
   if (lead.badReason === 'dnc' || lead.badReason === 'dns') throw forbidden(`This lead is marked ${lead.badReason === 'dnc' ? 'Do Not Call' : 'Do Not Solicit'}. Calling is blocked.`);
+}
+
+/**
+ * The sales team on reports, targets and leaderboards: every active user on the Users list (Super Admins who sell
+ * included), minus anyone the Super Admin has switched off there. Adding or removing a user updates it automatically.
+ */
+export async function salesTeam(agencyId: string) {
+  const { getSettings } = await import('./rules.js');
+  const hidden = new Set((await getSettings(agencyId)).hiddenFromReports ?? []);
+  const list = await db.query.users.findMany({ where: and(eq(users.agencyId, agencyId), eq(users.active, true)), orderBy: asc(users.name) });
+  return list.filter((u) => !hidden.has(u.id));
 }

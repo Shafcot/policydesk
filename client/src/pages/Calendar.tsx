@@ -33,7 +33,7 @@ export function Calendar() {
   const owner = isAdmin ? (team.data ?? []).find((u) => u.id === agent) : me;
   const offDays = owner?.daysOff ?? [];
   const nowTop = (new Date().getHours() + new Date().getMinutes() / 60 - h0) * H;
-  const agents = (team.data ?? []).filter((u) => u.role === 'agent');
+  const agents = (team.data ?? []).filter((u) => u.onReports !== false);
 
   return (
     <>
@@ -111,7 +111,7 @@ function AgentSide() {
 
 function AdminSide() {
   const team = useTeam();
-  const agents = (team.data ?? []).filter((u) => u.role === 'agent');
+  const agents = (team.data ?? []).filter((u) => u.onReports !== false);
   return (
     <>
       <section className="panel"><div className="panel-h"><h3>Team hours</h3></div><div className="panel-b"><div className="list">{agents.map((a) => (

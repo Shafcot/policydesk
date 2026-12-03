@@ -59,3 +59,19 @@ describe('edit lead', () => {
     expect((await maya.patch(`/api/leads/${lead.id}`, { phone: '555' })).status).toBe(400);
   });
 });
+
+describe('reports team = the Users list', () => {
+  it('includes Super Admins, follows the user list, and leaves out users switched off', async () => {
+    const admin = await as(ADMIN);
+    const boss = await user(ADMIN);
+    const names = async () => ((await admin.get('/api/reports?months=1')).body.agents as { name: string }[]).map((a) => a.name);
+    expect(await names()).toContain(boss.name);
+    const st = (await admin.get('/api/admin/settings')).body.settings;
+    await admin.patch('/api/admin/settings', { settings: { hiddenFromReports: [boss.id] } });
+    expect(await names()).not.toContain(boss.name);
+    expect(((await admin.get('/api/targets')).body.agents as { id: string }[]).some((a) => a.id === boss.id)).toBe(false);
+    expect(((await admin.get('/api/users')).body as { id: string; onReports: boolean }[]).find((u) => u.id === boss.id)?.onReports).toBe(false);
+    await admin.patch('/api/admin/settings', { settings: { hiddenFromReports: st.hiddenFromReports ?? [] } });
+    expect(await names()).toContain(boss.name);
+  });
+});

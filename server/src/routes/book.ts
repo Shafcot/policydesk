@@ -10,6 +10,7 @@ import { isManager, type AuthedRequest } from '../middleware/auth.js';
 import { getSettings } from '../services/rules.js';
 import { insertReturning } from '../db/helpers.js';
 import { targetPeriod } from '../services/hours.js';
+import { salesTeam } from '../services/scope.js';
 
 export const bookRouter = Router();
 
@@ -164,7 +165,7 @@ bookRouter.get('/targets', ah<AuthedRequest>(async (req, res) => {
   const period = targetPeriod(st);
   const rows = await db.select({ agentId: sales.agentId, total: sql<number>`cast(coalesce(sum(${sales.premium}),0) as double)`, n: sql<number>`count(*)` })
     .from(sales).where(and(eq(sales.agencyId, req.user.agencyId), gte(sales.soldAt, period.start), lt(sales.soldAt, period.end))).groupBy(sales.agentId);
-  const team = await db.query.users.findMany({ where: and(eq(users.agencyId, req.user.agencyId), eq(users.role, 'agent'), eq(users.active, true)), orderBy: asc(users.name) });
+  const team = await salesTeam(req.user.agencyId);
   // Agents see their own target, plus everyone else's when the admin switches that on.
   const agents = team.filter((u) => isManager(req.user) || u.id === req.user.id || st.agentTargetsVisible).map((u) => {
     const r = rows.find((x) => x.agentId === u.id);
@@ -203,7 +204,7 @@ bookRouter.get('/reports', ah<AuthedRequest>(async (req, res) => {
     db.select({ agentId: leads.agentId, n: sql<number>`count(*)`, won: sql<number>`cast(coalesce(sum(case when ${leads.stage} = 'won' then 1 else 0 end),0) as signed)` }).from(leads).where(lWhere).groupBy(leads.agentId),
     db.select().from(leadSources).where(eq(leadSources.agencyId, req.user.agencyId)),
   ]);
-  const team = await db.query.users.findMany({ where: and(eq(users.agencyId, req.user.agencyId), eq(users.role, 'agent')), orderBy: asc(users.name) });
+  const team = await salesTeam(req.user.agencyId);
   const scopedTeam = agentId ? team.filter((u) => u.id === agentId) : team;
 
 

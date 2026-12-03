@@ -6,7 +6,7 @@ import { STAGES } from '../domain.js';
 import { ah } from '../lib/http.js';
 import { isManager, type AuthedRequest } from '../middleware/auth.js';
 import { callsTodayByUser, getSettings } from '../services/rules.js';
-import { leadScope, viewScope } from '../services/scope.js';
+import { leadScope, salesTeam, viewScope } from '../services/scope.js';
 import { dayAndWeekStart, targetPeriod } from '../services/hours.js';
 
 export const dashboardRouter = Router();
@@ -53,7 +53,7 @@ dashboardRouter.get('/', ah<AuthedRequest>(async (req, res) => {
   const revenue = salesMonth.reduce((a, r) => a + Number(r.total), 0);
   const policiesSold = salesMonth.reduce((a, r) => a + r.n, 0);
 
-  const team = await db.query.users.findMany({ where: and(eq(users.agencyId, agencyId), eq(users.role, 'agent'), eq(users.active, true)), orderBy: asc(users.name) });
+  const team = await salesTeam(agencyId);
   const today = await callsTodayByUser(agencyId);
   const activityMap = await callActivity(agencyId, { today: dayStart, week: weekStart, period: period.start }, admin ? undefined : u.id);
   const zero = { callsToday: 0, leadsToday: 0, talkToday: 0, talkWeek: 0, talkMonth: 0, callsMonth: 0 };
