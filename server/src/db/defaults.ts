@@ -76,3 +76,51 @@ export async function upgradeAgencyDefaults() {
     console.log(`Added the follow-up cadence to agency ${a.id}`);
   }
 }
+
+/**
+ * One-time fix: call-backs and quote follow-ups used to be booked at 10:00 UTC (4 AM in Minnesota) because the server
+ * runs on UTC. Upcoming ones are moved to 10:00 in the agency's own time zone, so reminders go out at the right time.
+ */
+export async function fixUtcMorningBookings() {
+  const { appointments, leads } = await import('./schema.js');
+  const { getSettings } = await import('../services/rules.js');
+  const { zonedToUtc } = await import('../services/hours.js');
+  for (const a of await db.select({ id: agencies.id, settings: agencies.settings }).from(agencies)) {
+    if ((a.settings as Record<string, unknown> | null)?.fixedUtcMorningBookings) continue;
+    const tz = (await getSettings(a.id)).timezone;
+    const at10 = (d: Date) => zonedToUtc(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), 10, 0, tz);
+    const bad = (d: Date | null) => !!d && d.getTime() > Date.now() && d.getUTCHours() === 10 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0;
+    let n = 0;
+    const appts = await db.select({ id: appointments.id, startsAt: appointments.startsAt }).from(appointments)
+      .innerJoin(leads, eq(appointments.leadId, leads.id)).where(and(eq(leads.agencyId, a.id), inArray(appointments.type, ['Call-back'])));
+    for (const x of appts) if (bad(x.startsAt)) { await db.update(appointments).set({ startsAt: at10(x.startsAt) }).where(eq(appointments.id, x.id)); n++; }
+    const ls = await db.select({ id: leads.id, f: leads.followUpAt }).from(leads).where(and(eq(leads.agencyId, a.id), sql`${leads.followUpAt} > now()`));
+    for (const x of ls) if (bad(x.f)) { await db.update(leads).set({ followUpAt: at10(x.f!) }).where(eq(leads.id, x.id)); n++; }
+    const cur = await getSettings(a.id);
+    await db.update(agencies).set({ settings: { ...cur, fixedUtcMorningBookings: true } as typeof cur }).where(eq(agencies.id, a.id));
+    if (n) console.log(`Moved ${n} call-backs/follow-ups from 4 AM to 10 AM local for agency ${a.id}`);
+  }
+}
+
+/** One-time: fills "Current carrier" on existing leads from the vendor form answers saved in their notes. */
+export async function backfillCurrentCarrier() {
+  const { leads, notes } = await import('./schema.js');
+  for (const a of await db.select({ id: agencies.id, settings: agencies.settings }).from(agencies)) {
+    if ((a.settings as Record<string, unknown> | null)?.backfilledCarrier) continue;
+    const rows = await db.select({ id: leads.id, custom: leads.custom, body: notes.body }).from(notes).innerJoin(leads, eq(notes.leadId, leads.id))
+      .where(and(eq(leads.agencyId, a.id), sql`${notes.body} like 'Form answers from%'`));
+    let n = 0;
+    for (const r of rows) {
+      if (r.custom?.carrier) continue;
+      const m = r.body.match(/^(?:current_?insurer|current_?carrier|current_insurance_company|current_insurance_carrier|insurance_company|current_company|insurer): *(.+)$/im);
+      const v = m?.[1].trim();
+      if (!v || /^(true|false|yes|no|\d+)$/i.test(v) || v.length > 80) continue;
+      await db.update(leads).set({ custom: { ...(r.custom ?? {}), carrier: v } }).where(eq(leads.id, r.id));
+      n++;
+    }
+    const { getSettings } = await import('../services/rules.js');
+    const cur = await getSettings(a.id);
+    await db.update(agencies).set({ settings: { ...cur, backfilledCarrier: true } as typeof cur }).where(eq(agencies.id, a.id));
+    if (n) console.log(`Filled Current carrier on ${n} leads for agency ${a.id}`);
+  }
+}

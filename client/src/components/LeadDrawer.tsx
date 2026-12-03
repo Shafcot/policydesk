@@ -161,7 +161,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
         <section className="panel"><div className="panel-h"><h3>Location address</h3></div><div className="panel-b"><div className="kv">
           {ADDRESS.map((a) => (
             <div key={a.key} style={'span' in a ? { gridColumn: '1 / -1' } : undefined}><span>{a.label}</span>
-              <input className="input" defaultValue={l.custom[a.key] ?? ''} key={`${a.key}:${l.custom[a.key] ?? ''}`} autoComplete="off"
+              <input className="input" defaultValue={l.custom[a.key] ?? ''} key={`${l.id}:${a.key}:${l.custom[a.key] ?? ''}`} autoComplete="off"
                 onBlur={(e) => { const v = e.target.value.trim(); if (v !== (l.custom[a.key] ?? '')) patch.mutate({ custom: { [a.key]: v } }); }} /></div>
           ))}
         </div></div></section>
@@ -169,7 +169,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
         <section className="panel"><div className="panel-h"><h3>Custom fields</h3></div><div className="panel-b"><div className="kv">
           {(settings.data?.customFields ?? []).filter((cf) => !ADDRESS_KEYS.has(cf.key)).map((cf) => (
             <div key={cf.key}><span>{cf.label}</span>
-              <input className="input" type={cf.type} defaultValue={l.custom[cf.key] ?? ''} onBlur={(e) => { if (e.target.value !== (l.custom[cf.key] ?? '')) patch.mutate({ custom: { [cf.key]: e.target.value } }); }} /></div>
+              <input className="input" type={cf.type} key={`${l.id}:${cf.key}:${l.custom[cf.key] ?? ''}`} defaultValue={l.custom[cf.key] ?? ''} onBlur={(e) => { if (e.target.value !== (l.custom[cf.key] ?? '')) patch.mutate({ custom: { [cf.key]: e.target.value } }); }} /></div>
           ))}
         </div></div></section>
 
@@ -199,8 +199,9 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
                 {l.calls.map((c) => (
                   <div className="call-item" key={c.id}>
                     <div className="row between"><div className="row"><ResultPill result={c.result} /><small className="muted">{fdt(c.startedAt)} · {dur(c.durationSec)} · {c.userName ?? 'Unknown'}</small></div><small className="muted"><DeleteEntry path={`/calls/${c.id}`} what="call" leadId={l.id} /></small></div>
-                    {c.recordingUrl ? <Recording callId={c.id} /> : <small className="faint">No recording (browser calling records automatically once Twilio is connected).</small>}
+                    {c.recordingUrl ? <Recording callId={c.id} /> : <small className="faint">{!c.twilioSid ? 'Result logged without a Bliss call, so there’s no recording. Calls made with Call in Bliss are recorded.' : c.durationSec ? 'Recording is on its way…' : 'Nobody answered, so there’s nothing to record.'}</small>}
                     {c.transcriptStatus === 'pending' && <small className="muted">Transcribing…</small>}
+                    {c.transcriptStatus === 'failed' && <small className="faint">The transcript couldn’t be made for this call.</small>}
                     {c.transcript && c.transcript.length > 0 && <details className="transcript"><summary>Transcript</summary><div className="transcript-lines">{c.transcript.map((t, i) => <p key={i} style={{ whiteSpace: 'pre-wrap' }}>{t.text}</p>)}</div></details>}
                     {c.summary && <div className="summary"><b><Icon name="bot" className="sm" /> Summary</b><p>{c.summary}</p></div>}
                     {c.notes && <p><small className="muted">Notes:</small> {c.notes}</p>}

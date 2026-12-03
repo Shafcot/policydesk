@@ -10,6 +10,7 @@ import { sendTeamEmail } from './mailer.js';
 import { env } from '../config.js';
 import { markBad } from './badleads.js';
 import { insertReturning } from '../db/helpers.js';
+import { localAt } from './hours.js';
 import { DEFAULT_SETTINGS, NOT_REACHED, RESULT_STAGE, STAGE_LABELS, type AgencySettings, type CallResult, type Stage } from '../domain.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -44,14 +45,15 @@ export async function notify(x: Exec, n: { agencyId: string; userId?: string | n
 /** Notification kinds that also go out by email (SOW 5). */
 const EMAIL_KINDS = new Set(['lead', 'call', 'bad', 'reply', 'book', 'renew', 'task', 'requote', 'followups']);
 
-const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+/** Midnight today in the agency's time zone (the server runs on UTC). */
+const startOfToday = async (agencyId: string) => localAt((await getSettings(agencyId)).timezone, 0, 0, 0);
 
 /** Calls each agent has made today, keyed by user id. */
 export async function callsTodayByUser(agencyId: string, x: Exec = db): Promise<Map<string, number>> {
   const rows = await x
     .select({ userId: calls.userId, n: sql<number>`count(*)` })
     .from(calls).innerJoin(leads, eq(calls.leadId, leads.id))
-    .where(and(eq(leads.agencyId, agencyId), gte(calls.startedAt, startOfToday())))
+    .where(and(eq(leads.agencyId, agencyId), gte(calls.startedAt, await startOfToday(agencyId))))
     .groupBy(calls.userId);
   return new Map(rows.filter((r) => r.userId).map((r) => [r.userId!, r.n]));
 }
@@ -117,13 +119,13 @@ export async function recordCall(
       ...(reached ? { lastContactAt: now } : {}),
     };
     if (input.result === 'call_back') {
-      const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(10, 0, 0, 0);
+      const t = localAt(st.timezone, 1, 10); // tomorrow 10:00 in the agency's time zone
       Object.assign(patch, { followUpAt: t, callbackRequested: true });
       await tx.insert(appointments).values({ leadId: lead.id, userId: lead.agentId ?? user.id, startsAt: t, durationMin: 15, type: 'Call-back' });
     } else if (!reached) {
       Object.assign(patch, { followUpAt: new Date(now.getTime() + st.retryHours * 3600e3), callbackRequested: false });
     } else if (input.result === 'quoted') {
-      const t = new Date(); t.setDate(t.getDate() + 2); t.setHours(10, 0, 0, 0);
+      const t = localAt(st.timezone, 2, 10);
       Object.assign(patch, { followUpAt: t, callbackRequested: false });
     } else {
       Object.assign(patch, { callbackRequested: false });

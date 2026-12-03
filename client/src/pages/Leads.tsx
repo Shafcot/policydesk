@@ -13,13 +13,15 @@ import { NewLeadModal } from '../components/NewLeadModal';
 import { ImportLeads } from '../components/ImportLeads';
 import { DeleteLeadsModal } from '../components/DeleteLeads';
 
-type Filters = { q: string; stage: string; source: string; agent: string; line: string; type: string; days: string; bad: string };
+type Filters = { q: string; stage: string; source: string; agent: string; line: string; type: string; days: string; bad: string; from: string; to: string };
 const PER_PAGE = 100;
-const EMPTY: Filters = { q: '', stage: '', source: '', agent: '', line: '', type: '', days: '', bad: '' };
+const EMPTY: Filters = { q: '', stage: '', source: '', agent: '', line: '', type: '', days: '', bad: '', from: '', to: '' };
+/** Date filter as sent to the server: the custom range's local date-times become exact instants. */
+const apiFilters = (f: Filters) => ({ ...f, days: f.days === 'custom' ? '' : f.days, from: f.days === 'custom' && f.from ? new Date(f.from).toISOString() : '', to: f.days === 'custom' && f.to ? new Date(f.to).toISOString() : '' });
 
 function exportCsv(rows: Lead[], team: Map<string, string>) {
-  const head = ['Name', 'Company', 'Phone', 'Email', 'Stage', 'Source', 'Line', 'Type', 'Agent', 'Created', 'Last contact', 'Attempts', 'Bad lead'];
-  const lines = rows.map((l) => [fullName(l), l.company, l.phone, l.email, STG[l.stage].n, l.source, l.line, l.type, l.agentId ? team.get(l.agentId) : 'Unassigned', l.createdAt.slice(0, 10), lastTouch(l)?.slice(0, 10), l.attempts, l.badReason ? BAD[l.badReason].n : '']);
+  const head = ['Name', 'Company', 'Phone', 'Email', 'Stage', 'Source', 'Line', 'Type', 'Agent', 'Received', 'Last contact', 'Attempts', 'Bad lead'];
+  const lines = rows.map((l) => [fullName(l), l.company, l.phone, l.email, STG[l.stage].n, l.source, l.line, l.type, l.agentId ? team.get(l.agentId) : 'Unassigned', fdt(l.createdAt), lastTouch(l)?.slice(0, 10), l.attempts, l.badReason ? BAD[l.badReason].n : '']);
   const csv = [head, ...lines].map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
@@ -48,14 +50,14 @@ export function Leads() {
 
   const query = useQuery({
     queryKey: ['leads', tab, f, page],
-    queryFn: () => api<Lead[]>(`/leads${qs({ ...f, intake: tab === 'intake' || undefined, limit: PER_PAGE, page })}`),
+    queryFn: () => api<Lead[]>(`/leads${qs({ ...apiFilters(f), intake: tab === 'intake' || undefined, limit: PER_PAGE, page })}`),
     placeholderData: (prev) => prev,
   });
   const rows = query.data ?? [];
   // The list loads one page at a time; the total counts every lead matching the same filters.
   const total = useQuery({
     queryKey: ['leads', 'count', tab, f],
-    queryFn: () => api<{ total: number }>(`/leads/count${qs({ ...f, intake: tab === 'intake' || undefined })}`),
+    queryFn: () => api<{ total: number }>(`/leads/count${qs({ ...apiFilters(f), intake: tab === 'intake' || undefined })}`),
     placeholderData: (prev) => prev,
   });
   const totalN = total.data?.total;
@@ -92,7 +94,11 @@ export function Leads() {
         {<select className="input" value={f.agent} onChange={set('agent')} aria-label="Agent"><option value="">All agents</option><option value="none">Unassigned</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
         <select className="input" value={f.line} onChange={set('line')} aria-label="Line"><option value="">All lines</option>{LINES.map((l) => <option key={l}>{l}</option>)}</select>
         <select className="input" value={f.type} onChange={set('type')} aria-label="Type"><option value="">Personal & commercial</option><option value="personal">Personal</option><option value="commercial">Commercial</option></select>
-        <select className="input" value={f.days} onChange={set('days')} aria-label="Date"><option value="">Any date</option><option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select>
+        <select className="input" value={f.days} onChange={set('days')} aria-label="Date"><option value="">Any date</option><option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="custom">Custom date & time…</option></select>
+        {f.days === 'custom' && <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+          <label className="muted" htmlFor="lf-from" style={{ fontSize: 12.5 }}>From</label><input id="lf-from" className="input" type="datetime-local" value={f.from} onChange={set('from')} />
+          <label className="muted" htmlFor="lf-to" style={{ fontSize: 12.5 }}>To</label><input id="lf-to" className="input" type="datetime-local" value={f.to} onChange={set('to')} />
+        </div>}
         <select className="input" value={f.bad} onChange={set('bad')} aria-label="Bad leads"><option value="">Good & bad leads</option><option value="none">Hide bad leads</option><option value="any">All bad leads</option>{BAD_REASONS.map((r) => <option key={r.k} value={r.k}>Bad: {r.n}</option>)}</select>
       </div>
       {isAdmin && sel.size > 0 && (
@@ -110,7 +116,7 @@ export function Leads() {
       <div className="panel"><div className="tbl-wrap"><table className="tbl">
         <thead><tr>
           {isAdmin && <th style={{ width: 36 }}><input type="checkbox" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(rows.map((r) => r.id)))} aria-label="Select all" /></th>}
-          <th>Lead</th><th>Stage</th><th>Source</th><th>Line</th><th>Agent</th><th>{tab === 'intake' ? 'Received' : 'Last contact'}</th><th>Follow-up</th><th>Flags</th>{isSuperAdmin && <th aria-label="Actions" />}
+          <th>Lead</th><th>Stage</th><th>Source</th><th>Line</th><th>Agent</th><th>Received</th>{tab !== 'intake' && <th>Last contact</th>}<th>Follow-up</th><th>Flags</th>{isSuperAdmin && <th aria-label="Actions" />}
         </tr></thead>
         <tbody>
           {rows.map((l) => {
@@ -129,7 +135,8 @@ export function Leads() {
                     : l.agentId ? <div className="who"><Avatar name={names.get(l.agentId) ?? '?'} color={colorFor(l.agentId)} size="sm" /><span>{(names.get(l.agentId) ?? '').split(' ')[0]}</span></div>
                       : <Pill color="--warn">Unassigned</Pill>}
                 </td>
-                <td className="muted">{tab === 'intake' ? ago(l.createdAt) : <LastContact l={l} />}</td>
+                <td className="muted" title={fdt(l.createdAt)}><span style={{ display: 'grid', lineHeight: 1.25 }}>{fdt(l.createdAt)}<small>{ago(l.createdAt)}</small></span></td>
+                {tab !== 'intake' && <td className="muted"><LastContact l={l} /></td>}
                 <td style={overdue ? { color: 'var(--bad)', fontWeight: 600 } : undefined} className={overdue ? '' : 'muted'}>{['won', 'lost', 'recycled'].includes(l.stage) ? '—' : fdt(l.followUpAt)}</td>
                 <td><div className="row" style={{ gap: 4 }}>{l.badReason && <Pill color={BAD[l.badReason].c}>{BAD[l.badReason].n}</Pill>}{(l.flags ?? []).map((x) => <Pill key={x} color="--warn">{x === 'duplicate' ? 'Duplicate' : x === 'missing_phone' ? 'No phone' : 'No email'}</Pill>)}</div></td>
                 {isSuperAdmin && <td className="r" onClick={(e) => e.stopPropagation()}><button className="icon-btn sm danger-icon" onClick={() => setDeleteOne({ id: l.id, name: fullName(l) })} aria-label={`Delete ${fullName(l)}`} title="Delete lead"><Icon name="trash" className="sm" /></button></td>}

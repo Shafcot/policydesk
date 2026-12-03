@@ -5,7 +5,7 @@ import { and, eq, gt, isNull, lte, sql } from 'drizzle-orm';
 import { db, pool } from '../db/client.js';
 import { agencies, appointments, campaigns, customers, jobRuns, leads, policies, users } from '../db/schema.js';
 import { fire, processDueRuns } from './automation.js';
-import { isBusinessTime, localParts } from './hours.js';
+import { isBusinessTime, localAt, localParts } from './hours.js';
 import { fill, queueMessage, varsFor, contactFor } from './messaging.js';
 import { getSettings, notify, runAutoMoves } from './rules.js';
 import { sendBroadcast } from './campaigns.js';
@@ -32,7 +32,7 @@ async function renewals(agencyId: string) {
   const autos = await db.query.automations.findMany({ where: (a, { and, eq }) => and(eq(a.agencyId, agencyId), eq(a.trigger, 'renewal_date'), eq(a.active, true)) });
   const days = [...new Set(autos.flatMap((a) => a.triggerConfig.daysBefore ?? [60, 30]))];
   for (const n of days) {
-    const from = new Date(); from.setHours(0, 0, 0, 0); from.setDate(from.getDate() + n);
+    const from = localAt((await getSettings(agencyId)).timezone, n, 0, 0);
     const to = new Date(from); to.setDate(to.getDate() + 1);
     const due = await db.select({ p: policies, c: customers }).from(policies).innerJoin(customers, eq(policies.customerId, customers.id))
       .where(and(eq(customers.agencyId, agencyId), eq(policies.status, 'active'), sql`${policies.renewalDate} >= ${from}`, sql`${policies.renewalDate} < ${to}`));
@@ -45,7 +45,7 @@ async function renewals(agencyId: string) {
 
 /** "Follow-ups due today" notification for each agent (SOW 5). */
 async function followupsDue(agencyId: string) {
-  const end = new Date(); end.setHours(23, 59, 59, 999);
+  const end = new Date(localAt((await getSettings(agencyId)).timezone, 1, 0, 0).getTime() - 1);
   const rows = await db.select({ agentId: leads.agentId, n: sql<number>`count(*)` }).from(leads)
     .where(and(eq(leads.agencyId, agencyId), sql`${leads.followUpAt} <= ${end}`, sql`${leads.stage} not in ('won','lost','recycled')`, sql`${leads.agentId} is not null`)).groupBy(leads.agentId);
   for (const r of rows) if (r.n > 0) await notify(db, { agencyId, userId: r.agentId, kind: 'followups', text: `You have ${r.n} follow-up${r.n === 1 ? '' : 's'} due today` });
@@ -115,6 +115,7 @@ export async function tick() {
     await db.execute(sql`update live_calls set status = 'ended', ended_at = now(), end_reason = coalesce(end_reason, 'stale') where status in ('ringing', 'active') and created_at < now() - interval 4 hour`);
     await db.execute(sql`update users set status = 'available' where status = 'oncall' and not exists (select 1 from live_calls lc where lc.agent_id = users.id and lc.status in ('ringing', 'active')) and exists (select 1 from live_calls lc where lc.agent_id = users.id and lc.end_reason = 'stale' and lc.ended_at > now() - interval 5 minute)`);
     await reminders();
+    await transcribeBacklog().catch((e) => console.error('transcription catch-up failed', e));
     const due = await db.query.campaigns.findMany({ where: and(eq(campaigns.kind, 'broadcast'), isNull(campaigns.sentAt), lte(campaigns.scheduledFor, new Date())) });
     for (const c of due) {
       const st = await getSettings(c.agencyId);
@@ -137,6 +138,25 @@ export async function tick() {
   } finally {
     await conn.query('SELECT RELEASE_LOCK(?)', [`bliss_worker_${LOCK_KEY}`]).catch(() => undefined);
     conn.release();
+  }
+}
+
+/**
+ * Recordings without a transcript (made before the AI key was connected, or whose first try failed): a few per tick,
+ * newest first, last 60 days. Failed ones are retried once an hour at most.
+ */
+async function transcribeBacklog() {
+  const { enabled } = await import('../integrations/settings.js');
+  if (!enabled.ai()) return;
+  const { calls } = await import('../db/schema.js');
+  const { transcribeCall } = await import('../integrations/delivery.js');
+  const rows = await db.select({ id: calls.id }).from(calls)
+    .where(and(sql`${calls.recordingUrl} is not null`, gt(calls.startedAt, new Date(Date.now() - 60 * 864e5)),
+      sql`(${calls.transcriptStatus} is null or (${calls.transcriptStatus} = 'pending' and ${calls.startedAt} < now() - interval 30 minute))`))
+    .orderBy(sql`${calls.startedAt} desc`).limit(3);
+  for (const r of rows) {
+    await db.update(calls).set({ transcriptStatus: 'pending' }).where(eq(calls.id, r.id));
+    await transcribeCall(r.id).catch((e) => console.error('transcription failed', e));
   }
 }
 
