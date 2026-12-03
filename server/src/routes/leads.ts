@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, like, or, sql, type SQL } from 'drizzle-orm';
+import { and, lt, asc, desc, eq, gte, inArray, isNotNull, isNull, like, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { appointments, calls, customers, leads, liveCalls, messages, notes, policies, users } from '../db/schema.js';
@@ -13,6 +13,7 @@ import { fire, stopRuns } from '../services/automation.js';
 import { emitLead } from '../services/realtime.js';
 import { insertReturning } from '../db/helpers.js';
 import { attachRecording } from '../integrations/delivery.js';
+import { localAt } from '../services/hours.js';
 
 export const leadsRouter = Router();
 
@@ -24,6 +25,9 @@ const ListQuery = z.object({
   line: z.string().optional(),
   type: z.enum(['personal', 'commercial']).optional(),
   days: z.coerce.number().int().positive().optional(),
+  /** Received between (ISO date-times); either end optional. */
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
   intake: z.coerce.boolean().optional(),
   /** Bad-lead filter: one reason, 'any' (all bad leads) or 'none' (hide bad leads). */
   bad: z.enum([...BAD_REASONS, 'any', 'none']).optional(),
@@ -47,6 +51,8 @@ function listWhere(f: z.infer<typeof ListQuery>, user: AuthedRequest['user']) {
   if (f.line) where.push(eq(leads.line, f.line));
   if (f.type) where.push(eq(leads.type, f.type));
   if (f.days) where.push(gte(leads.createdAt, new Date(Date.now() - f.days * 864e5)));
+  if (f.from) where.push(gte(leads.createdAt, new Date(f.from)));
+  if (f.to) where.push(lt(leads.createdAt, new Date(f.to)));
   if (f.bad === 'any') where.push(isNotNull(leads.badReason));
   else if (f.bad === 'none') where.push(isNull(leads.badReason));
   else if (f.bad) where.push(eq(leads.badReason, f.bad));
@@ -239,6 +245,18 @@ leadsRouter.post('/:id/calls', ah<AuthedRequest>(async (req, res) => {
     if (lc?.logCallSid) body.callSid = lc.logCallSid;
     if (lc && !lc.leadId) await db.update(liveCalls).set({ leadId: lead.id }).where(eq(liveCalls.id, lc.id));
   }
+  // Result logged on the lead page (no call id): tie it to this lead's latest Bliss call from the last hour that has no
+  // result yet, so its recording and length are kept.
+  if (!body.callSid && !body.liveCallId) {
+    const recent = await db.select().from(liveCalls).where(and(eq(liveCalls.agencyId, req.user.agencyId), eq(liveCalls.leadId, lead.id), isNotNull(liveCalls.logCallSid), gte(liveCalls.createdAt, new Date(Date.now() - 3600e3))))
+      .orderBy(desc(liveCalls.createdAt)).limit(3);
+    for (const lc of recent) {
+      if (await db.query.calls.findFirst({ where: eq(calls.twilioSid, lc.logCallSid!) })) continue;
+      body.callSid = lc.logCallSid!;
+      if (!body.durationSec && lc.answeredAt) body.durationSec = Math.max(0, Math.round(((lc.endedAt ?? new Date()).getTime() - lc.answeredAt.getTime()) / 1000));
+      break;
+    }
+  }
   const updated = await recordCall(lead, req.user, body);
   if (body.callSid) await attachRecording(body.callSid); // the recording may have arrived first
   res.status(201).json(updated);
@@ -262,7 +280,7 @@ leadsRouter.post('/:id/notes', ah<AuthedRequest>(async (req, res) => {
 /** Queue for the power dialer, in SOW order: new → call-backs due → follow-ups due today → no-answer retries. */
 leadsRouter.get('/queue/mine', ah<AuthedRequest>(async (req, res) => {
   const st = await getSettings(req.user.agencyId);
-  const eod = new Date(); eod.setHours(23, 59, 59, 999);
+  const eod = new Date(localAt(st.timezone, 1, 0, 0).getTime() - 1); // end of today, agency time
   const now = Date.now();
   // Everyone dials the whole agency's leads (old ones included). `?mine=1` limits it to the user's own.
   const mine = req.query.mine === '1' || req.query.mine === 'true';

@@ -1,5 +1,5 @@
 // Call engine: outbound, listen-in/whisper, transfers, phone menu, missed calls and voicemail — against a fake Twilio REST client.
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import request from 'supertest';
 import twilio from 'twilio';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -317,5 +317,18 @@ describe('hold and voicemail drop', () => {
     expect(tw.text).toContain(`Hi ${lead.firstName}, Maya from`);
     expect(tw.text).toContain('<Hangup');
     await setSettings({ voicemailDrop: '' });
+  });
+});
+
+describe('result logged on the lead page', () => {
+  it('is tied to the agent’s latest Bliss call with that lead, so the recording is kept', async () => {
+    const { id, lead, agentSid } = await outbound();
+    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'conference-end' });
+    await hook(`conf-recording?id=${id}`, { RecordingUrl: 'https://api.twilio.com/rec/RE1', RecordingSid: 'RE' + '1'.repeat(32), RecordingDuration: '42' });
+    const r = await (await as(MAYA)).post(`/api/leads/${lead.id}/calls`, { result: 'quoted' });
+    expect(r.status).toBe(201);
+    const row = (await db.select().from(calls).where(eq(calls.leadId, lead.id)).orderBy(desc(calls.startedAt)).limit(1))[0];
+    expect(row.twilioSid).toBe(agentSid);
+    expect(row.recordingUrl).toBe('https://api.twilio.com/rec/RE1');
   });
 });

@@ -52,7 +52,7 @@ export type Lead = {
   badReason: BadReason | null; badAt: string | null;
   custom: Record<string, string>; createdAt: string; flags?: string[];
 };
-export type Call = { id: string; startedAt: string; durationSec: number; result: CallResult; recordingUrl: string | null; summary: string | null; notes: string | null; transcript: { speaker: string; text: string }[] | null; transcriptStatus: string | null; userName: string | null };
+export type Call = { id: string; startedAt: string; durationSec: number; result: CallResult; recordingUrl: string | null; summary: string | null; notes: string | null; transcript: { speaker: string; text: string }[] | null; transcriptStatus: string | null; userName: string | null; twilioSid?: string | null };
 export type Note = { id: string; body: string; createdAt: string; userName: string | null };
 export type Message = { id: string; channel: 'sms' | 'email'; direction: 'in' | 'out'; subject: string | null; body: string; automated: boolean; status: string; createdAt: string };
 export type Appointment = { id: string; startsAt: string; durationMin: number; type: string; status: 'scheduled' | 'done' | 'noshow' | 'cancelled'; userId: string };

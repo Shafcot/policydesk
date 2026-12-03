@@ -99,7 +99,7 @@ webhooks.post('/sendgrid/inbound', multer().none(), ah(async (req, res) => {
 
 /* ---------------- Lead sources ---------------- */
 
-type LeadIn = { firstName: string; lastName: string; phone: string; email?: string; company?: string; line?: string; zip?: string; address?: string; city?: string; state?: string; extra?: Record<string, string> };
+type LeadIn = { firstName: string; lastName: string; phone: string; email?: string; company?: string; line?: string; zip?: string; address?: string; city?: string; state?: string; carrier?: string; extra?: Record<string, string> };
 const pickLine = (s?: string) => LINES.find((l) => l.toLowerCase() === (s ?? '').trim().toLowerCase()) ?? LINES.find((l) => (s ?? '').toLowerCase().includes(l.toLowerCase())) ?? 'Auto';
 
 /**
@@ -118,7 +118,7 @@ async function intake(agencyId: string, source: string, l: LeadIn, opts: { allow
   // Extra form questions fill the agency's custom fields (matched by key, label or a common alias); the rest go in a note.
   const st = await getSettings(agencyId);
   const custom: Record<string, string> = {};
-  for (const k of ['address', 'city', 'state', 'zip'] as const) { const v = (l[k] ?? '').trim(); if (v) custom[k] = v.slice(0, 200); }
+  for (const k of ['address', 'city', 'state', 'zip', 'carrier'] as const) { const v = (l[k] ?? '').trim(); if (v) custom[k] = v.slice(0, 200); }
   const leftovers: string[] = [];
   for (const [k, v] of Object.entries(l.extra ?? {})) {
     const key = matchCustomField(k, st.customFields);
@@ -169,7 +169,7 @@ const F = {
   phone: ['phone', 'phone_number', 'phonenumber', 'primary_phone', 'home_phone', 'cell_phone', 'mobile_phone', 'day_phone', 'phone1', 'phone_1', 'mobile', 'cell', 'telephone', 'contact_phone', 'work_phone', 'work_phone_number', 'business_phone', 'business_phone_number'],
   email: ['email', 'email_address', 'emailaddress', 'primary_email', 'contact_email', 'work_email', 'business_email'],
   company: ['company', 'company_name', 'business_name'],
-  line: ['line', 'product', 'insurance_type', 'coverage', 'lob', 'line_of_business', 'vertical', 'lead_type', 'product_type'],
+  line: ['line', 'product', 'insurance_type', 'insurancetype', 'coverage', 'lob', 'line_of_business', 'lineofbusiness', 'vertical', 'lead_type', 'leadtype', 'product_type', 'producttype', 'campaign_type'],
   zip: ['zip', 'zip_code', 'postal_code', 'zipcode', 'postcode'],
 };
 /** Location address fields. Checked by value too, since `email_address` or `ip_address` also end in "address". */
@@ -177,8 +177,9 @@ const ADDR = {
   address: ['street_address', 'address_1', 'address1', 'address_line_1', 'address_line1', 'street', 'mailing_address', 'home_address', 'property_address', 'address'],
   city: ['city', 'town'],
   state: ['state', 'state_code', 'state_province', 'province'],
+  carrier: ['current_carrier', 'currentcarrier', 'current_insurer', 'currentinsurer', 'current_insurance_company', 'current_insurance_carrier', 'current_company', 'insurance_company', 'insurer', 'carrier'],
 };
-const okAddr = { address: (v: string) => !v.includes('@') && !/^\d{1,3}(\.\d{1,3}){3}$/.test(v) && /[a-z]/i.test(v), city: (v: string) => /^[a-z .'-]{2,60}$/i.test(v), state: (v: string) => /^[a-z .]{2,30}$/i.test(v) };
+const okAddr = { address: (v: string) => !v.includes('@') && !/^\d{1,3}(\.\d{1,3}){3}$/.test(v) && /[a-z]/i.test(v), city: (v: string) => /^[a-z .'-]{2,60}$/i.test(v), state: (v: string) => /^[a-z .]{2,30}$/i.test(v), carrier: (v: string) => v.length <= 80 && !/^(true|false|yes|no|\d+)$/i.test(v) };
 const USED = new Set(Object.values(F).flat());
 
 /** Normalises common field names from vendors and website forms. Anything else becomes `extra` (custom fields / note). */
@@ -190,12 +191,12 @@ export function fromFields(f: Record<string, unknown>): LeadIn {
   // A path is "used" when it ends in one of the mapped field names (lead_contact_phone ends in phone).
   const isUsed = (p: string) => { const parts = p.split('_'); for (let i = 0; i < parts.length; i++) { const k = parts.slice(i).join('_'); if (USED.has(k) || KNOWN.has(k)) return true; } return false; };
   const ga = (k: keyof typeof ADDR) => { for (const key of ADDR[k]) { const v = byKey[key]; if (v && okAddr[k](v)) return v; } return ''; };
-  const address = ga('address'), city = ga('city'), state = ga('state');
-  const taken = new Set([address, city, state].filter(Boolean));
+  const address = ga('address'), city = ga('city'), state = ga('state'), carrier = ga('carrier');
+  const taken = new Set([address, city, state, carrier].filter(Boolean));
   const isAddr = (p: string, v: string) => taken.has(v) && Object.values(ADDR).flat().some((k) => p === k || p.endsWith(`_${k}`));
   return {
     firstName: g(F.first) || fn || '', lastName: g(F.last) || ln.join(' '),
-    phone: g(F.phone), email: g(F.email), company: g(F.company), line: g(F.line), zip: g(F.zip), address, city, state,
+    phone: g(F.phone), email: g(F.email), company: g(F.company), line: g(F.line), zip: g(F.zip), address, city, state, carrier,
     extra: Object.fromEntries(Object.entries(paths).filter(([p, v]) => !isUsed(p) && !isAddr(p, v)).map(([p, v]) => [p, v.slice(0, 500)]).slice(0, 40)),
   };
 }

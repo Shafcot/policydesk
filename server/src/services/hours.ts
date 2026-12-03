@@ -75,3 +75,10 @@ export function dayAndWeekStart(tz: string, now = new Date()) {
   const week = zonedToUtc(wk.getUTCFullYear(), wk.getUTCMonth() + 1, wk.getUTCDate(), 0, 0, tz);
   return { today, week };
 }
+
+/** `h:min` wall-clock time in the agency's time zone, `days` days from today (e.g. a call-back tomorrow at 10:00). */
+export function localAt(tz: string, days: number, h: number, min = 0, now = new Date()) {
+  const p = localParts(now, tz);
+  const d = new Date(Date.UTC(p.y, p.m - 1, p.d + days, 12));
+  return zonedToUtc(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), h, min, tz);
+}
