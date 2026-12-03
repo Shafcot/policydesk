@@ -11,6 +11,7 @@ import { useOpenLead } from '../lib/leadLink';
 import { Icon } from '../components/Icon';
 import { Avatar, Bar, Modal, PageHead, StagePill } from '../components/ui';
 import { SpeedDial } from '../components/SpeedDial';
+import { LeadInfo } from '../components/LeadDrawer';
 import { useToast } from '../lib/toast';
 import { WonModal } from '../components/WonModal';
 import { DialPad } from '../components/DialPad';
@@ -102,12 +103,7 @@ export function Dialer() {
                 {a.state === 'manual' && <p className="help">Browser calling turns on when Twilio is connected, or when your number is on RingCentral and you connect your RingCentral line (account menu). Until then, dial from your phone and log the result here.</p>}
                 {lead ? <>
                   <ScriptPanel lead={lead} first={lead.attempts === 0} scripts={st?.callScripts} />
-                  <div className="kv">
-                    <div><span>Source</span><b>{lead.source}</b></div>
-                    <div><span>Attempt</span><b className="num">{lead.attempts + 1} of {st?.maxAttempts ?? '—'}</b></div>
-                    <div><span>Current carrier</span><b>{lead.custom.carrier || '—'}</b></div>
-                    <div><span>Last call</span><b>{lead.lastAttemptAt ? ago(lead.lastAttemptAt) : 'First call'}</b></div>
-                  </div>
+                  <small className="muted">Attempt <b className="num">{lead.attempts + 1} of {st?.maxAttempts ?? '—'}</b> · last call {lead.lastAttemptAt ? ago(lead.lastAttemptAt) : 'never (first call)'} · full lead details below</small>
                   <div className="field"><label htmlFor="call-note">Call notes</label><textarea id="call-note" className="input" value={c.note} onChange={(e) => c.setNote(e.target.value)} placeholder="Saved to the lead with the call" /></div>
                   <div>
                     <div className="lbl-sm" style={{ marginBottom: 6 }}>Call result → updates the stage{c.auto ? ' and loads the next lead' : ''}</div>
@@ -119,7 +115,6 @@ export function Dialer() {
                     ))}</div>
                   </div>
                   <div className="row">
-                    <button className="btn ghost" onClick={() => openLead(lead.id)}>Open lead page</button>
                     {c.auto && <button className="btn ghost" onClick={() => c.setAuto(false)}><Icon name="pause" className="sm" />Pause after this call</button>}
                   </div>
                 </> : a.state === 'ended' || a.state === 'manual' ? <>
@@ -132,6 +127,7 @@ export function Dialer() {
               </>
             )}
           </section>
+          {a && lead && <LeadInfo id={lead.id} />}
           {isAdmin && <LiveCalls />}
           <MissedCalls onCall={(n) => void dial(n)} />
           <Voicemails onCall={(n) => void dial(n)} />
