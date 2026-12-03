@@ -619,3 +619,7 @@ html{background:var(--bg)}
 .dial-hit .grow{flex:1;display:grid;line-height:1.25;min-width:0}
 .dial-hit small{color:var(--muted)}
 .dial-hit b,.dial-hit small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* full lead details inside the dialer */
+.lead-embed{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg,14px);overflow:hidden}
+.lead-embed .drawer-h{position:static}
+.lead-embed .drawer-b{overflow:visible;max-height:none}

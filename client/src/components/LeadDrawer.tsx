@@ -48,7 +48,12 @@ export function LeadDrawer() {
   );
 }
 
-function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
+/** The full lead page shown inside the dialer during a call (the dialer has its own call button and result buttons). */
+export function LeadInfo({ id }: { id: string }) {
+  return <div className="lead-embed"><DrawerBody id={id} embedded /></div>;
+}
+
+function DrawerBody({ id, onClose, embedded }: { id: string; onClose?: () => void; embedded?: boolean }) {
   const { me, isAdmin, isSuperAdmin } = useMe();
   const calls = useCalls();
   const qc = useQueryClient();
@@ -86,8 +91,8 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
           <div className="who"><Avatar name={fullName(l)} color={STG[l.stage].c} size="lg" />
             <div><h2>{fullName(l)}</h2><small className="muted">{l.company ? `${l.company} · ` : ''}{l.type === 'commercial' ? 'Commercial' : 'Personal'} · {l.line}</small></div></div>
           <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
-            {isSuperAdmin && <button className="icon-btn" onClick={() => setDeleting(true)} aria-label="Delete lead" title="Delete lead"><Icon name="trash" /></button>}
-            <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
+            {isSuperAdmin && !embedded && <button className="icon-btn" onClick={() => setDeleting(true)} aria-label="Delete lead" title="Delete lead"><Icon name="trash" /></button>}
+            {onClose && <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" /></button>}
           </div>
         </div>
         <div className={`owner-note ${l.lockedByName ? 'lock' : ''}`}>
@@ -97,14 +102,14 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
             : <span>Owned by <b>{l.agentName ?? 'nobody yet'}</b> · last call {ago([l.lastAttemptAt, l.lastContactAt].filter(Boolean).sort().at(-1) ?? null)}{l.lastCallByName ? ` by ${l.lastCallByName}` : ''}{l.attempts ? ` (${l.attempts} call${l.attempts === 1 ? '' : 's'}${l.lastContactAt ? '' : ', not reached yet'})` : ''}. Anyone on the team can call this lead.</span>}
         </div>
         <div className="row">
-          <button className="btn primary" disabled={!l.phone || !!l.lockedByName || isBlockingBad(l.badReason) || (!!calls.active && calls.active.state !== 'ended')} onClick={() => void calls.callLead(l)}><Icon name="phone" className="sm" />Call {l.phone}</button>
+          {!embedded && <button className="btn primary" disabled={!l.phone || !!l.lockedByName || isBlockingBad(l.badReason) || (!!calls.active && calls.active.state !== 'ended')} onClick={() => void calls.callLead(l)}><Icon name="phone" className="sm" />Call {l.phone}</button>}
           <button className="btn" onClick={() => setTab('sms')}><Icon name="msg" className="sm" />SMS</button>
           <button className="btn" onClick={() => setTab('email')}><Icon name="mail" className="sm" />Email</button>
           <button className="btn" onClick={() => setBook(true)}><Icon name="calendar" className="sm" />Book</button>
           {l.stage !== 'won' ? <button className="btn" onClick={() => setWon(true)}><Icon name="shield" className="sm" />Mark won</button>
             : <button className="btn" onClick={() => setWon(true)}><Icon name="plus" className="sm" />Add policy</button>}
           <button className="btn" onClick={() => setEditing(true)}><Icon name="edit" className="sm" />Edit</button>
-          {isSuperAdmin && <button className="btn danger" onClick={() => setDeleting(true)}><Icon name="trash" className="sm" />Delete lead</button>}
+          {isSuperAdmin && !embedded && <button className="btn danger" onClick={() => setDeleting(true)}><Icon name="trash" className="sm" />Delete lead</button>}
         </div>
       </div>
       <div className="drawer-b">
@@ -120,7 +125,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
         </div>}
         {flags.length > 0 && <div className="owner-note" style={{ color: 'var(--warn)' }}><Icon name="flag" className="sm" /><span>{flags.join(' · ')}</span></div>}
 
-        <section className="panel"><div className="panel-h"><h3>Log call result</h3><small className="muted">Updates the stage automatically</small></div>
+        {!embedded && <section className="panel"><div className="panel-h"><h3>Log call result</h3><small className="muted">Updates the stage automatically</small></div>
           <div className="panel-b"><div className="result-grid six">
             {MAIN_RESULTS.map((r) => (
               <button key={r.k} className="result-btn" style={{ ['--c' as string]: `var(${r.c})` }} disabled={logCall.isPending} onClick={() => logCall.mutate(r.k)}>{r.n}</button>
@@ -131,7 +136,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
             <button key={r.k} className={`btn sm ghost ${l.badReason === r.k ? 'on' : ''}`} title={r.hint} disabled={patch.isPending || (!!l.badReason && !isAdmin)}
               onClick={() => { if (l.badReason !== r.k && (!isBlockingBad(r.k) || window.confirm(`Mark ${fullName(l)} as ${r.n}? Calls, texts and emails to this lead will be blocked.`))) patch.mutate({ badReason: r.k }, { onSuccess: () => toast(`Marked as ${r.n}`) }); }}>{r.n}</button>
           ))}</div>
-          </div></section>
+          </div></section>}
 
         <section className="panel"><div className="panel-h"><h3>Details</h3></div><div className="panel-b"><div className="kv">
           <div><span>Stage</span>
@@ -229,7 +234,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
       </div>
       {won && <WonModal lead={l} onClose={() => setWon(false)} />}
       {editing && <EditLeadModal lead={l} onClose={() => setEditing(false)} />}
-      {deleting && <DeleteLeadsModal ids={[l.id]} label={fullName(l)} onClose={() => setDeleting(false)} onDeleted={onClose} />}
+      {deleting && <DeleteLeadsModal ids={[l.id]} label={fullName(l)} onClose={() => setDeleting(false)} onDeleted={() => onClose?.()} />}
       {book && <BookModal leadId={l.id} onClose={() => setBook(false)} />}
       {editPolicy && <EditPolicyModal policy={editPolicy} onClose={() => setEditPolicy(null)} />}
     </>
