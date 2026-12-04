@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import type { DB } from './client.js';
 import { campaigns, leadSources, templates } from './schema.js';
 import { installDefaultAutomations, newLeadCadence, reContactFlow } from '../services/automation.js';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from './client.js';
 import { agencies, automations } from './schema.js';
 
@@ -122,5 +122,24 @@ export async function backfillCurrentCarrier() {
     const cur = await getSettings(a.id);
     await db.update(agencies).set({ settings: { ...cur, backfilledCarrier: true } as typeof cur }).where(eq(agencies.id, a.id));
     if (n) console.log(`Filled Current carrier on ${n} leads for agency ${a.id}`);
+  }
+}
+
+/** One-time: clears the "Bad number" flags Bliss set by itself from carrier responses (agents' own flags stay). */
+export async function clearSystemBadNumbers() {
+  const { leads, notes } = await import('./schema.js');
+  for (const a of await db.select({ id: agencies.id, settings: agencies.settings }).from(agencies)) {
+    if ((a.settings as Record<string, unknown> | null)?.clearedSystemBadNumbers) continue;
+    const rows = await db.select({ id: leads.id }).from(leads).where(and(eq(leads.agencyId, a.id), eq(leads.badReason, 'bad_number'), isNull(leads.badById)));
+    for (const r of rows) {
+      const auto = await db.query.notes.findFirst({ where: and(eq(notes.leadId, r.id), sql`${notes.body} = 'System marked this lead as Bad number.'`) });
+      if (!auto) continue; // flagged some other way: leave it
+      await db.update(leads).set({ badReason: null, badAt: null, updatedAt: new Date() }).where(eq(leads.id, r.id));
+      await db.insert(notes).values({ leadId: r.id, userId: null, body: 'Bad number flag removed: it was set automatically from a carrier response, not by an agent. The lead is back in the dialer.' });
+    }
+    const { getSettings } = await import('../services/rules.js');
+    const cur = await getSettings(a.id);
+    await db.update(agencies).set({ settings: { ...cur, clearedSystemBadNumbers: true } as typeof cur }).where(eq(agencies.id, a.id));
+    if (rows.length) console.log(`Cleared automatic Bad number flags for agency ${a.id}`);
   }
 }
