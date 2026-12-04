@@ -4,7 +4,7 @@ import request from 'supertest';
 import twilio from 'twilio';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../src/db/client.js';
-import { agencies, callRecordings, calls, leads, liveCalls, messages, users, voicemails } from '../src/db/schema.js';
+import { agencies, callRecordings, calls, leads, liveCalls, messages, notes, users, voicemails } from '../src/db/schema.js';
 import { DEFAULT_SETTINGS } from '../src/domain.js';
 import { setTwilioClientForTests } from '../src/integrations/twilio.js';
 import { ADMIN, DANIEL, MAYA, app, as } from './helpers.js';
@@ -330,5 +330,21 @@ describe('result logged on the lead page', () => {
     const row = (await db.select().from(calls).where(eq(calls.leadId, lead.id)).orderBy(desc(calls.startedAt)).limit(1))[0];
     expect(row.twilioSid).toBe(agentSid);
     expect(row.recordingUrl).toBe('https://api.twilio.com/rec/RE1');
+  });
+});
+
+describe('carrier says "not in service"', () => {
+  it('does not flag the lead as a bad number by itself; it leaves a note for the agent', async () => {
+    const maya = await user(MAYA);
+    const lead = (await db.select().from(leads).where(and(eq(leads.agentId, maya.id), isNull(leads.lockedById), isNull(leads.badReason))))[0];
+    const agentSid = sid();
+    const r = await hook('voice', { From: `client:${maya.id}`, CallSid: agentSid, leadId: lead.id });
+    const id = roomId(r.text);
+    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-join', CallSid: agentSid, ConferenceSid: 'CF' + '8'.repeat(32) });
+    const dialed = log.filter((o) => o[0] === 'call.create').at(-1)!;
+    await hook(`customer-status?id=${id}`, { CallStatus: 'failed', CallSid: dialed[1]!, SipResponseCode: '404' });
+    const after = await db.query.leads.findFirst({ where: eq(leads.id, lead.id) });
+    expect(after?.badReason).toBeNull();
+    expect((await db.select().from(notes).where(eq(notes.leadId, lead.id))).some((n) => n.body.includes('not in service'))).toBe(true);
   });
 });

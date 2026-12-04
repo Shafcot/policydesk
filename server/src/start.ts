@@ -9,6 +9,7 @@ console.log('Migrations applied');
 await (await import('./db/defaults.js')).upgradeAgencyDefaults();
 await (await import('./db/defaults.js')).fixUtcMorningBookings().catch((e) => console.error('4 AM booking fix failed', e));
 await (await import('./db/defaults.js')).backfillCurrentCarrier().catch((e) => console.error('carrier backfill failed', e));
+await (await import('./db/defaults.js')).clearSystemBadNumbers().catch((e) => console.error('bad-number cleanup failed', e));
 
 const email = process.env.SETUP_ADMIN_EMAIL?.trim();
 const password = process.env.SETUP_ADMIN_PASSWORD ?? '';

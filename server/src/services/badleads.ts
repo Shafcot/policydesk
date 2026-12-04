@@ -31,7 +31,11 @@ export function isDeadNumber(body: Record<string, unknown>) {
   return ['404', '410', '484', '604'].includes(sip) || ['13223', '13224', '21211', '21217', '21614'].includes(code);
 }
 
+/**
+ * The carrier reported the number as not in service. The lead is NOT flagged automatically (carriers report this for
+ * some working numbers too); a note tells the agent, who can mark it Bad number if they agree.
+ */
 export async function flagDeadNumber(leadId: string) {
   const lead = await db.query.leads.findFirst({ where: eq(leads.id, leadId) });
-  if (lead && !lead.badReason) await markBad(db, lead, 'bad_number', null);
+  if (lead && !lead.badReason) await db.insert(notes).values({ leadId, userId: null, body: 'The phone carrier reported this number as not in service on the last call. If it keeps happening, mark it as Bad number.' });
 }
