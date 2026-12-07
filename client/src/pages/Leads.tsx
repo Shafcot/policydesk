@@ -15,9 +15,9 @@ import { DeleteLeadsModal } from '../components/DeleteLeads';
 
 type Filters = { q: string; stage: string; source: string; agent: string; line: string; type: string; days: string; bad: string; from: string; to: string };
 const PER_PAGE = 100;
-const EMPTY: Filters = { q: '', stage: '', source: '', agent: '', line: '', type: '', days: '', bad: '', from: '', to: '' };
+const EMPTY: Filters = { q: '', stage: '', source: '', agent: '', line: '', type: '', days: '', bad: 'none', from: '', to: '' };
 /** Date filter as sent to the server: the custom range's local date-times become exact instants. */
-const apiFilters = (f: Filters) => ({ ...f, days: f.days === 'custom' ? '' : f.days, from: f.days === 'custom' && f.from ? new Date(f.from).toISOString() : '', to: f.days === 'custom' && f.to ? new Date(f.to).toISOString() : '' });
+const apiFilters = (f: Filters) => ({ ...f, bad: f.bad === 'all' ? '' : f.bad, days: f.days === 'custom' ? '' : f.days, from: f.days === 'custom' && f.from ? new Date(f.from).toISOString() : '', to: f.days === 'custom' && f.to ? new Date(f.to).toISOString() : '' });
 
 function exportCsv(rows: Lead[], team: Map<string, string>) {
   const head = ['Name', 'Company', 'Phone', 'Email', 'Stage', 'Source', 'Line', 'Type', 'Agent', 'Received', 'Last contact', 'Attempts', 'Bad lead'];
@@ -34,7 +34,7 @@ export function Leads() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') === 'intake' ? 'intake' : 'all';
   // ?bad=<reason> opens the list already filtered (links from the Bad leads report).
-  const [f, setF] = useState<Filters>(() => ({ ...EMPTY, bad: params.get('bad') ?? '', source: params.get('source') ?? '' }));
+  const [f, setF] = useState<Filters>(() => ({ ...EMPTY, bad: params.get('bad') ?? 'none', source: params.get('source') ?? '' }));
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [page, setPage] = useState(1);
   const [newLead, setNewLead] = useState(false);
@@ -63,7 +63,7 @@ export function Leads() {
   const totalN = total.data?.total;
   const overall = useQuery({ queryKey: ['leads', 'count', 'all'], queryFn: () => api<{ total: number }>('/leads/count') });
   const overallTxt = overall.data ? ` ${overall.data.total.toLocaleString()} ${overall.data.total === 1 ? 'lead' : 'leads'} in total.` : '';
-  const intakeCount = useQuery({ queryKey: ['leads', 'intake-count'], queryFn: () => api<Lead[]>('/leads?intake=true') });
+  const intakeCount = useQuery({ queryKey: ['leads', 'intake-count'], queryFn: () => api<Lead[]>('/leads?intake=true&bad=none') });
 
   const done = (msg: string) => { setSel(new Set()); qc.invalidateQueries({ queryKey: ['leads'] }); qc.invalidateQueries({ queryKey: ['dashboard'] }); toast(msg); };
   const onErr = (e: unknown) => toast(e instanceof ApiError ? e.message : 'Something went wrong', 'alert');
@@ -99,7 +99,7 @@ export function Leads() {
           <label className="muted" htmlFor="lf-from" style={{ fontSize: 12.5 }}>From</label><input id="lf-from" className="input" type="datetime-local" value={f.from} onChange={set('from')} />
           <label className="muted" htmlFor="lf-to" style={{ fontSize: 12.5 }}>To</label><input id="lf-to" className="input" type="datetime-local" value={f.to} onChange={set('to')} />
         </div>}
-        <select className="input" value={f.bad} onChange={set('bad')} aria-label="Bad leads"><option value="">Good & bad leads</option><option value="none">Hide bad leads</option><option value="any">All bad leads</option>{BAD_REASONS.map((r) => <option key={r.k} value={r.k}>Bad: {r.n}</option>)}</select>
+        <select className="input" value={f.bad} onChange={set('bad')} aria-label="Bad leads"><option value="none">Leads (bad leads hidden)</option><option value="all">Good & bad leads</option><option value="any">Bad leads only</option>{BAD_REASONS.map((r) => <option key={r.k} value={r.k}>Bad: {r.n}</option>)}</select>
       </div>
       {isAdmin && sel.size > 0 && (
         <div className="bulk"><b>{sel.size} selected</b>
