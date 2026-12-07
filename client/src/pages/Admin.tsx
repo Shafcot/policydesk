@@ -245,7 +245,7 @@ export function SettingsPage() {
             </div>
             <p className="help">Logo upload arrives with file storage once hosting is decided. Each agency gets its own name and colors (white-label).</p>
             <h2 style={{ marginTop: 18 }}>Business details for public pages</h2>
-            <p className="help">Shown on <a href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a>, <a href="/sms-terms" target="_blank" rel="noreferrer">Text messaging terms</a> and <a href="/get-a-quote" target="_blank" rel="noreferrer">Get a quote</a>. Carriers check these pages when approving business texting.</p>
+            <p className="help">Shown on <a href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a>, <a href="/terms" target="_blank" rel="noreferrer">Terms &amp; Conditions</a> and <a href="/get-a-quote" target="_blank" rel="noreferrer">Get a quote</a>. Carriers check these pages when approving business texting.</p>
             <div className="form-grid">
               {([['legalName', 'Legal business name'], ['address', 'Business address'], ['phone', 'Business phone'], ['email', 'Business email'], ['website', 'Website']] as const).map(([k, n]) => (
                 <div className="field" key={k}><label htmlFor={`biz-${k}`}>{n}</label><input id={`biz-${k}`} className="input" value={s.business?.[k] ?? ''} onChange={(e) => set('business', { ...(s.business ?? { legalName: '', address: '', phone: '', email: '', website: '' }), [k]: e.target.value })} /></div>))}

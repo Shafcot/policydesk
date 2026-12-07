@@ -94,7 +94,7 @@ export function BookingPage({ slug }: { slug: string }) {
   );
 }
 
-/* ---------- Public Privacy, Text messaging terms and Get a quote pages (needed for carrier texting registration) ---------- */
+/* ---------- Public Terms & Conditions and Get a quote pages (carrier texting registration needs them; /privacy is served by the server) ---------- */
 
 type AgencyInfo = { name: string; brand: string; legalName: string; address: string; phone: string; email: string; website: string; optOutKeywords: string[]; lines: string[] };
 function useAgencyInfo() {
@@ -116,41 +116,28 @@ function LegalShell({ title, info, error, children }: { title: string; info: Age
         {children(info)}
         <hr />
         <p className="muted legal-foot">{info.name}{info.address ? ` · ${info.address}` : ''}{info.phone ? ` · ${info.phone}` : ''}{info.email ? ` · ${info.email}` : ''}</p>
-        <p className="legal-links"><a href="/get-a-quote">Get a quote</a> · <a href="/privacy">Privacy policy</a> · <a href="/sms-terms">Text messaging terms</a></p>
+        <p className="legal-links"><a href="/get-a-quote">Get a quote</a> · <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms &amp; Conditions</a></p>
       </>}
     </article></div>
   );
 }
 const contact = (i: AgencyInfo) => [i.phone && `call ${i.phone}`, i.email && `email ${i.email}`, i.address && `write to ${i.address}`].filter(Boolean).join(', or ');
 
-export function PrivacyPage() {
-  const { info, error } = useAgencyInfo();
-  return <LegalShell title="Privacy policy" info={info} error={error}>{(i) => <>
-    <p>{i.name} (“we”, “us”) is an insurance agency. This policy explains what personal information we collect when you ask us for a quote, call us, text us or become a customer, and how we use it.</p>
-    <h2>What we collect</h2>
-    <p>Your name, phone number, email address, mailing address, and the details you give us to quote insurance (for example vehicles, drivers, property, current insurer and policy dates). We also keep records of our calls, texts and emails with you.</p>
-    <h2>How we use it</h2>
-    <p>To prepare and follow up on insurance quotes, service your policies, answer your questions, schedule appointments and send reminders. We share the details needed to quote or place coverage with the insurance companies we work with, and we use service providers (such as our phone and texting provider) only to run these services for us.</p>
-    <h2>Text messaging and your mobile number</h2>
-    <p><b>We do not sell, rent or share your mobile phone number or text-messaging consent with third parties or affiliates for their marketing or promotional purposes.</b> Information collected for text messaging is used only to send you the messages you agreed to. You can stop texts at any time by replying STOP. See our <a href="/sms-terms">Text messaging terms</a>.</p>
-    <h2>How we protect it</h2>
-    <p>Your information is kept in access-controlled systems available only to our staff who need it to serve you.</p>
-    <h2>Your choices</h2>
-    <p>You can ask us to update or delete your information, or to stop contacting you: {contact(i)}.</p>
-    <h2>Changes</h2>
-    <p>We may update this policy; the date above shows the latest version.</p>
-  </>}</LegalShell>;
-}
-
 export function SmsTermsPage() {
   const { info, error } = useAgencyInfo();
-  return <LegalShell title="Text messaging terms" info={info} error={error}>{(i) => <>
+  return <LegalShell title="Terms & Conditions" info={info} error={error}>{(i) => <>
+    <p>These terms apply when you request a quote from, or communicate with, {i.name} (“we”, “us”), an insurance agency{i.address ? ` at ${i.address}` : ''}.</p>
+    <h2>Quotes and coverage</h2>
+    <p>Quotes are estimates based on the information you give us and the insurers’ rules at the time. Coverage starts only when a policy is issued by the insurance company, and is governed by that policy.</p>
+    <h2>SMS Terms</h2>
     <p><b>Program:</b> {i.name} sends text messages to people who ask us for an insurance quote or are our customers: quote follow-ups, answers to your questions, appointment confirmations and reminders, and policy and renewal reminders.</p>
-    <p><b>How you join:</b> by ticking the text-message consent box on our <a href="/get-a-quote">Get a quote</a> form or a quote request form, by giving us your number and agreeing to texts when you speak with us, or by texting us first.</p>
-    <p><b>Message frequency varies.</b> Message and data rates may apply.</p>
+    <p><b>How you join:</b> by ticking the text-message consent box on our <a href="/get-a-quote">Get a quote</a> form, or by agreeing to texts when you speak with us.</p>
+    <p><b>Message frequency varies. Message and data rates may apply.</b></p>
     <p><b>To stop:</b> reply <b>STOP</b> (or {i.optOutKeywords.filter((k) => k !== 'STOP').slice(0, 4).join(', ') || 'UNSUBSCRIBE'}) to any message. You’ll get one message confirming you’re unsubscribed and no more texts after that. <b>For help:</b> reply <b>HELP</b>{i.phone ? <>, or call us at {i.phone}</> : null}{i.email ? <> or email {i.email}</> : null}.</p>
     <p>Consent to receive texts is not a condition of buying any insurance. Carriers are not liable for delayed or undelivered messages.</p>
-    <p>See our <a href="/privacy">Privacy policy</a>. We do not share your mobile number or consent with third parties for marketing.</p>
+    <p>We do not sell or share your SMS opt-in data or personal information with third parties for marketing purposes. See our <a href="/privacy">Privacy Policy</a>.</p>
+    <h2>Contact</h2>
+    <p>Questions about these terms: {contact(i)}.</p>
   </>}</LegalShell>;
 }
 
@@ -177,7 +164,7 @@ export function QuotePage() {
       </div>
       <input tabIndex={-1} autoComplete="off" aria-hidden="true" className="hp" value={f.website} onChange={set('website')} />
       <label className="check consent"><input type="checkbox" checked={f.smsConsent} onChange={set('smsConsent')} />
-        <span>I agree to receive text messages from {i.name} about my insurance quote and policy, including follow-ups and appointment reminders. Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help. Consent is not a condition of purchase. See our <a href="/sms-terms">Text messaging terms</a> and <a href="/privacy">Privacy policy</a>.</span></label>
+        <span>I agree to receive text messages from {i.name} about my insurance quote and policy, including follow-ups and appointment reminders. Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help. Consent is not a condition of purchase. See our <a href="/terms">Terms &amp; Conditions</a> and <a href="/privacy">Privacy Policy</a>.</span></label>
       {err && <p className="optout">{err}</p>}
       <button className="btn primary lg" disabled={busy}>{busy ? 'Sending…' : 'Request my quote'}</button>
     </form>}</LegalShell>;
