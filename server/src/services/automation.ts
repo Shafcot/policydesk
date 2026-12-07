@@ -164,8 +164,11 @@ export async function advanceRun(runId: string) {
     if (!a) return;
     const log = [...run.log];
     const stamp = (text: string) => log.push({ at: new Date().toISOString(), text });
-    if (!a.active) { // paused: check back in an hour
-      await tx.update(automationRuns).set({ nextRunAt: new Date(Date.now() + 36e5), updatedAt: new Date() }).where(eq(automationRuns.id, run.id));
+    // Switched off: the run ends here. Turning the automation back on must never release a backlog of texts and emails
+    // to everyone who was waiting in it; only new triggers start runs again.
+    if (!a.active) {
+      stamp('Stopped: the automation was switched off');
+      await tx.update(automationRuns).set({ status: 'stopped', stopReason: 'Automation switched off', log: log.slice(-50), updatedAt: new Date() }).where(eq(automationRuns.id, run.id));
       return;
     }
     const st = await getSettings(a.agencyId, tx);

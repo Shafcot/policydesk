@@ -55,6 +55,8 @@ growthRouter.patch('/automations/:id', ah<AuthedRequest>(async (req, res) => {
   const { active } = z.object({ active: z.boolean() }).parse(req.body);
   const [a] = await updateReturning(db, automations, { active, updatedAt: new Date() }, and(eq(automations.id, String(req.params.id)), eq(automations.agencyId, req.user.agencyId)));
   if (!a) throw notFound('Automation not found');
+  // Off means off: take everyone out now, so switching it back on can't release a backlog.
+  if (!active) await db.update(automationRuns).set({ status: 'stopped', stopReason: 'Automation switched off', updatedAt: new Date() }).where(and(eq(automationRuns.automationId, a.id), eq(automationRuns.status, 'active')));
   res.json(a);
 }));
 

@@ -55,7 +55,7 @@ export function Automations() {
   });
   const toggle = useMutation({
     mutationFn: (a: Automation) => api(`/automations/${a.id}`, { method: 'PATCH', json: { active: !a.active } }),
-    onSuccess: (_r, a) => { qc.invalidateQueries({ queryKey: ['automations'] }); if (draft?.id === a.id) setDraft({ ...draft, active: !a.active }); toast(`${a.name} ${a.active ? 'paused' : 'turned on'}`); },
+    onSuccess: (_r, a) => { qc.invalidateQueries({ queryKey: ['automations'] }); if (draft?.id === a.id) setDraft({ ...draft, active: !a.active }); toast(a.active ? `${a.name} turned off. Anyone waiting in it was taken out, so turning it back on only affects new leads.` : `${a.name} turned on`); },
     onError: onErr,
   });
   const del = useMutation({
