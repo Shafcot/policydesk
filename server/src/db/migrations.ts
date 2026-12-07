@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { migrate } from 'drizzle-orm/mysql2/migrator';
 import { db, pool } from './client.js';
+import { CALL_RESULTS } from '../domain.js';
 
 const CHARSET = 'utf8mb4', COLLATION = 'utf8mb4_unicode_ci';
 
@@ -68,5 +69,10 @@ async function ensureColumns() {
   for (const [table, column, ddl] of EXTRA_COLUMNS) {
     const [rows] = await pool.query('SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', [table, column]) as unknown as [unknown[]];
     if (!rows.length) await pool.query(`ALTER TABLE \`${table}\` ADD \`${column}\` ${ddl}`);
+  }
+  // Call results added after the first migration (enum values).
+  const [res] = await pool.query("SELECT column_type AS t FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'calls' AND column_name = 'result'") as unknown as [{ t: string }[]];
+  if (res.length && !res[0].t.includes("'recorded'")) {
+    await pool.query(`ALTER TABLE calls MODIFY result ENUM(${CALL_RESULTS.map((r) => `'${r}'`).join(',')}) NOT NULL`);
   }
 }

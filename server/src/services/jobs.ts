@@ -119,6 +119,7 @@ export async function tick() {
     await db.execute(sql`update live_calls set status = 'ended', ended_at = now(), end_reason = coalesce(end_reason, 'stale') where status in ('ringing', 'active') and created_at < now() - interval 4 hour`);
     await db.execute(sql`update users set status = 'available' where status = 'oncall' and not exists (select 1 from live_calls lc where lc.agent_id = users.id and lc.status in ('ringing', 'active')) and exists (select 1 from live_calls lc where lc.agent_id = users.id and lc.end_reason = 'stale' and lc.ended_at > now() - interval 5 minute)`);
     await reminders();
+    await adoptUnloggedRecordings().catch((e) => console.error('adopting unlogged recordings failed', e));
     await transcribeBacklog().catch((e) => console.error('transcription catch-up failed', e));
     const due = await db.query.campaigns.findMany({ where: and(eq(campaigns.kind, 'broadcast'), isNull(campaigns.sentAt), lte(campaigns.scheduledFor, new Date())) });
     for (const c of due) {
@@ -149,6 +150,27 @@ export async function tick() {
  * Recordings without a transcript (made before the AI key was connected, or whose first try failed): a few per tick,
  * newest first, last 60 days. Failed ones are retried once an hour at most.
  */
+/**
+ * Recorded calls nobody logged a result for (dial-pad calls to a number that only became a lead later, or the
+ * agent closed the call without picking a result) are added to the lead as "Recorded call", so the recording
+ * and transcript show on the lead. Waits 15 minutes after the call so a normal log can attach first.
+ */
+export async function adoptUnloggedRecordings() {
+  await db.execute(sql`
+    insert into calls (id, lead_id, user_id, started_at, duration_sec, result, recording_url, twilio_sid)
+    select uuid(), x.lead_id, x.agent_id, x.created_at, x.duration_sec, 'recorded', x.url, x.call_sid from (
+      select lc.agent_id, lc.created_at, cr.duration_sec, cr.url, cr.call_sid,
+        coalesce(lc.lead_id, (select l.id from leads l where l.agency_id = lc.agency_id and l.phone is not null
+          and right(regexp_replace(l.phone, '[^0-9]', ''), 10) = right(regexp_replace(lc.customer_number, '[^0-9]', ''), 10)
+          order by l.created_at desc limit 1)) as lead_id
+      from live_calls lc join call_recordings cr on cr.call_sid = lc.log_call_sid
+      where lc.status = 'ended' and lc.ended_at < now() - interval 15 minute and lc.created_at > now() - interval 60 day
+        and not exists (select 1 from calls c where c.twilio_sid = lc.log_call_sid)
+      having lead_id is not null
+      order by lc.created_at desc limit 50
+    ) x`);
+}
+
 async function transcribeBacklog() {
   const { enabled } = await import('../integrations/settings.js');
   if (!enabled.ai()) return;

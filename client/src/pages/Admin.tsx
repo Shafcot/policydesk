@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
 import { useMe } from '../lib/auth';
-import { LINES, RESULTS, STG, type User } from '../lib/domain';
+import { LINES, PICKABLE_RESULTS, STG, type User } from '../lib/domain';
 import { fdateY } from '../lib/format';
 import { useLookups, usePublicSettings, useTeam, useTemplates, type Template } from '../lib/hooks';
 import { useToast } from '../lib/toast';
@@ -214,7 +214,7 @@ export function SettingsPage() {
             <label className="check"><input type="checkbox" checked={s.autoRequote} onChange={(e) => set('autoRequote', e.target.checked)} />Quoted or Lost for <input className="input num" type="number" style={{ width: 64 }} value={s.requoteMonths} onChange={(e) => set('requoteMonths', Number(e.target.value))} aria-label="Months" /> months → Ready for Re-Quote + agent reminder</label>
             <label className="check"><input type="checkbox" checked={s.autoRecycle} onChange={(e) => set('autoRecycle', e.target.checked)} />No contact after all call attempts → Recycled</label>
             <div className="sep" /><h3>Call result → stage</h3>
-            <div className="tbl-wrap"><table className="tbl"><tbody>{RESULTS.map((r) => <tr key={r.k}><td><ResultPill result={r.k} /></td><td>→</td><td><StagePill stage={({ no_answer: 'attempted', sent_text: 'attempted', voicemail: 'attempted', call_back: 'followup', needs_quote: 'ready', quoted: 'quoted', sold: 'won', lost: 'lost' } as const)[r.k]} /></td>
+            <div className="tbl-wrap"><table className="tbl"><tbody>{PICKABLE_RESULTS.map((r) => <tr key={r.k}><td><ResultPill result={r.k} /></td><td>→</td><td><StagePill stage={({ no_answer: 'attempted', sent_text: 'attempted', voicemail: 'attempted', call_back: 'followup', needs_quote: 'ready', quoted: 'quoted', sold: 'won', lost: 'lost' } as const)[r.k]} /></td>
               <td className="muted">{({ call_back: 'call-back booked for the requested time', sold: 'after the policy is created; review request sent', no_answer: 'retry later', voicemail: 'retry later', sent_text: 'retry later' } as Record<string, string>)[r.k] ?? ''}</td></tr>)}</tbody></table></div>
             <p className="help">Stages: {Object.values(STG).map((x) => x.n).join(' → ')}</p>
           </>}
