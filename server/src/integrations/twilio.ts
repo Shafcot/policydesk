@@ -37,12 +37,16 @@ export function requireTwilioSignature(req: Request, res: ExpressResponse, next:
   next();
 }
 
-/** Sends an SMS. Uses the Messaging Service when set (needed for A2P 10DLC), otherwise the default caller ID. */
-export async function sendSms(to: string, body: string) {
+/**
+ * Sends an SMS from `from` (the agent's own Twilio number) when given, else from the Messaging Service (needed for A2P 10DLC)
+ * or the default caller ID. With both a number and a service, Twilio sends from that number through the service.
+ */
+export async function sendSms(to: string, body: string, from?: string | null) {
   const t = cfg.twilio();
   const msg = await twilioClient().messages.create({
     to, body,
-    ...(t.messagingServiceSid ? { messagingServiceSid: t.messagingServiceSid } : { from: t.callerId }),
+    ...(t.messagingServiceSid ? { messagingServiceSid: t.messagingServiceSid } : {}),
+    ...(from ? { from } : t.messagingServiceSid ? {} : { from: t.callerId }),
     statusCallback: `${cfg.publicApiUrl()}/webhooks/twilio/sms-status`,
   });
   return { sid: msg.sid, status: msg.status };

@@ -73,7 +73,8 @@ async function deliverOne(id: string) {
         return;
       }
       if (!enabled.sms()) return fail('Texting isn’t set up for this contact: their agent has no RingCentral number and Twilio texting isn’t connected');
-      const r = await sendSms(to, m.body);
+      // Their own Twilio number when they have one, so replies come back to the same line.
+      const r = await sendSms(to, m.body, line?.provider === 'twilio' && line.inTwilio ? line.number : null);
       await db.update(messages).set({ status: 'sent', providerId: r.sid, error: null }).where(eq(messages.id, id));
     } else {
       if (!email) return fail('No email address');
