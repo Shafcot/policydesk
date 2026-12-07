@@ -131,6 +131,7 @@ const SettingsPatch = z.object({
     defaultUserIds: z.array(z.string().uuid()).max(20),
     afterHoursMessage: z.string().max(500),
   }),
+  business: z.object({ legalName: z.string().trim().max(160), address: z.string().trim().max(240), phone: z.string().trim().max(40), email: z.string().trim().max(160), website: z.string().trim().max(200) }),
   missedCallText: z.string().min(1).max(480),
   missedCallTextOn: z.boolean(),
   aiConversations: z.boolean(),

@@ -11,6 +11,8 @@ import { bookLead, freeSlots } from '../services/booking.js';
 import { emitLead } from '../services/realtime.js';
 import { insertReturning } from '../db/helpers.js';
 import { getSettings } from '../services/rules.js';
+import { createLead } from './leads.js';
+import { notes } from '../db/schema.js';
 
 export const publicRouter = Router();
 publicRouter.use(rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false }));
@@ -53,3 +55,29 @@ publicRouter.post('/book/:slug', ah(async (req, res) => {
 }));
 
 const existingOrNew = (createdAt: Date) => (Date.now() - createdAt.getTime() < 10_000 ? 'lead:new' : 'lead:changed');
+
+/** The agency shown on the public Privacy, Text messaging terms and Get a quote pages (single-agency installs: the first agency). */
+async function publicAgency() {
+  const a = (await db.select().from(agencies).orderBy(agencies.createdAt).limit(1))[0];
+  if (!a) throw notFound('Not set up yet');
+  const st = await getSettings(a.id);
+  return { a, st, info: { name: st.business.legalName || a.name, brand: a.name, ...st.business, optOutKeywords: st.optOutKeywords, lines: LINES } };
+}
+publicRouter.get('/agency', ah(async (_req, res) => { res.json((await publicAgency()).info); }));
+
+/** Get a quote form: creates a lead and records whether they agreed to texts (with the exact wording and time). */
+export const SMS_CONSENT = 'I agree to receive text messages from {name} about my insurance quote and policy, including follow-ups and appointment reminders. Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help. Consent is not a condition of purchase.';
+publicRouter.post('/quote', ah(async (req, res) => {
+  const { a, info } = await publicAgency();
+  const b = z.object({
+    firstName: z.string().trim().min(1).max(80), lastName: z.string().trim().min(1).max(80), phone: z.string().trim().min(7).max(40),
+    email: z.string().trim().email().or(z.literal('')).optional(), line: z.enum(LINES), smsConsent: z.boolean(), website: z.string().max(0).optional(),
+  }).parse(req.body);
+  if (b.phone.replace(/\D/g, '').length < 10) throw badRequest('Enter a 10-digit phone number');
+  const lead = await createLead(a.id, { firstName: b.firstName, lastName: b.lastName, phone: b.phone, email: b.email ?? '', line: b.line, source: 'Website Form' });
+  const when = new Date().toISOString();
+  await db.insert(notes).values({ leadId: lead.id, body: b.smsConsent
+    ? `Agreed to receive text messages on the Get a quote form (${when}, from ${req.ip ?? 'unknown'}):\n"${SMS_CONSENT.replace('{name}', info.name)}"`
+    : `Did NOT tick the text-message consent box on the Get a quote form (${when}). Call or email only until they agree to texts.` });
+  res.status(201).json({ ok: true });
+}));
