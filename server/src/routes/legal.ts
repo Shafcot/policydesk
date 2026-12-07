@@ -47,7 +47,7 @@ h1{font-size:28px;margin:0 0 4px}h2{font-size:19px;margin:28px 0 6px}p,li{margin
 </ul>
 
 <h2>Text messages and email</h2>
-<p>If you give us your phone number, we may call or text you about your insurance request. Message and data rates may apply. Reply <b>STOP</b> to any text to stop receiving texts, or <b>HELP</b> for help. Every marketing email includes an unsubscribe link. Your mobile number and text opt-in are never shared with third parties for their marketing.</p>
+<p>If you give us your phone number, we may call or text you about your insurance request. Message and data rates may apply. Reply <b>STOP</b> to any text to stop receiving texts, or <b>HELP</b> for help. Every marketing email includes an unsubscribe link. Your mobile number and text opt-in are never shared with third parties for their marketing. <b>We do not sell or share your SMS opt-in data or personal information with third parties for marketing purposes.</b> See our <a href="/terms">Terms &amp; Conditions</a> for our SMS terms.</p>
 
 <h2>How long we keep it</h2>
 <p>We keep your information while we are helping you and for as long as insurance and record-keeping laws require. After that we delete it or make it anonymous.</p>
