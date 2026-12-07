@@ -2,7 +2,7 @@
 import { and, eq, inArray, lt } from 'drizzle-orm';
 import { env } from '../config.js';
 import { db } from '../db/client.js';
-import { callRecordings, calls, customers, leads, messages } from '../db/schema.js';
+import { agencies, callRecordings, calls, customers, leads, messages, users } from '../db/schema.js';
 import { sendEmail, summarizeCall, transcribe } from './providers.js';
 import { cfg, enabled } from './settings.js';
 import { toE164 } from './phone.js';
@@ -80,11 +80,19 @@ async function deliverOne(id: string) {
       if (!email) return fail('No email address');
       const kind = lead ? 'lead' : 'customer';
       const contactId = (lead?.id ?? cust?.id)!;
-      const sg = cfg.sendgrid();
-      // Replies go to reply+<l|c>.<id>@inbound-domain → Inbound Parse → back into the thread.
-      const replyTo = enabled.inboundEmail() ? `reply+${kind[0]}.${contactId}@${sg.inboundDomain}` : undefined;
+      const h = cfg.hostMail();
+      const replyDomain = h.on ? h.replyDomain : cfg.sendgrid().inboundDomain;
+      // Replies go to reply+<l|c>.<id>@reply-domain and come back into the thread (catch-all pipe or Inbound Parse).
+      const blissReply = enabled.inboundEmail() ? `reply+${kind[0]}.${contactId}@${replyDomain}` : undefined;
+      // Who it's from: the person who wrote it, else the contact's agent. Their own inbox also gets the customer's reply.
+      const senderId = m.userId ?? lead?.agentId ?? cust?.agentId ?? null;
+      const sender = senderId ? await db.query.users.findFirst({ where: eq(users.id, senderId) }) : null;
+      const agencyId = lead?.agencyId ?? cust?.agencyId;
+      const agency = agencyId ? await db.query.agencies.findFirst({ where: eq(agencies.id, agencyId) }) : null;
+      const fromName = sender ? `${sender.name}${agency ? ` – ${agency.name}` : ''}` : undefined;
+      const replyTo = [sender?.email, blissReply].filter((x): x is string => !!x && /@/.test(x));
       const unsub = `${env.CLIENT_ORIGIN}/api/public/unsubscribe/${unsubToken(kind, contactId)}`;
-      const r = await sendEmail({ to: email, subject: m.subject ?? 'A message from your agent', text: `${m.body}\n\n—\nDon't want these emails? Unsubscribe: ${unsub}`, replyTo });
+      const r = await sendEmail({ to: email, subject: m.subject ?? 'A message from your agent', text: `${m.body}\n\n—\nDon't want these emails? Unsubscribe: ${unsub}`, replyTo, fromName });
       await db.update(messages).set({ status: 'sent', providerId: r.id, error: null }).where(eq(messages.id, id));
     }
   } catch (e) {

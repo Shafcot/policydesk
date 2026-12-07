@@ -14,6 +14,8 @@ export const cfg = {
   publicApiUrl: () => (v('PUBLIC_API_URL') || (/^https:\/\//.test(env.CLIENT_ORIGIN) ? env.CLIENT_ORIGIN : '')).replace(/\/$/, ''),
   twilio: () => ({ accountSid: v('TWILIO_ACCOUNT_SID'), authToken: v('TWILIO_AUTH_TOKEN'), apiKey: v('TWILIO_API_KEY'), apiSecret: v('TWILIO_API_SECRET'), twimlAppSid: v('TWILIO_TWIML_APP_SID'), messagingServiceSid: v('TWILIO_MESSAGING_SERVICE_SID'), callerId: v('TWILIO_CALLER_ID'), recordingNotice: v('CALL_RECORDING_NOTICE') }),
   sendgrid: () => ({ apiKey: v('SENDGRID_API_KEY'), from: v('SENDGRID_FROM_EMAIL'), fromName: v('SENDGRID_FROM_NAME') || 'Bliss', replyTo: v('SENDGRID_REPLY_TO'), inboundDomain: v('SENDGRID_INBOUND_DOMAIN'), inboundKey: v('SENDGRID_INBOUND_KEY') }),
+  /** Email through the hosting server's mail system instead of SendGrid. */
+  hostMail: () => ({ on: v('EMAIL_PROVIDER') === 'hosting', from: v('EMAIL_FROM'), fromName: v('EMAIL_FROM_NAME'), replyDomain: v('EMAIL_REPLY_DOMAIN'), sendmail: v('SENDMAIL_PATH') || '/usr/sbin/sendmail', inboundDir: v('EMAIL_INBOUND_DIR') }),
   openai: () => ({ apiKey: v('OPENAI_API_KEY'), transcribeModel: v('OPENAI_TRANSCRIBE_MODEL') || 'whisper-1', chatModel: v('OPENAI_CHAT_MODEL') || 'gpt-4o-mini' }),
   firebase: () => ({ serviceAccount: v('FIREBASE_SERVICE_ACCOUNT_JSON') }),
   /** Public web config for browser push (safe to send to the browser). */
@@ -30,8 +32,8 @@ export const cfg = {
 export const enabled = {
   voice: () => { const t = cfg.twilio(); return !!(t.accountSid && t.authToken && t.apiKey && t.apiSecret && t.twimlAppSid && cfg.publicApiUrl()); },
   sms: () => { const t = cfg.twilio(); return !!(t.accountSid && t.authToken && (t.messagingServiceSid || t.callerId)); },
-  email: () => { const s = cfg.sendgrid(); return !!(s.apiKey && s.from); },
-  inboundEmail: () => { const s = cfg.sendgrid(); return !!(s.inboundDomain && s.inboundKey); },
+  email: () => { const h = cfg.hostMail(); if (h.on) return !!h.from; const s = cfg.sendgrid(); return !!(s.apiKey && s.from); },
+  inboundEmail: () => { const h = cfg.hostMail(); if (h.on) return !!h.replyDomain; const s = cfg.sendgrid(); return !!(s.inboundDomain && s.inboundKey); },
   ai: () => !!cfg.openai().apiKey,
   push: () => !!cfg.firebase().serviceAccount,
   facebook: () => { const f = cfg.facebook(); return !!(f.appSecret && f.verifyToken && f.pageToken); },

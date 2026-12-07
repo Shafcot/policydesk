@@ -16,6 +16,9 @@ import { rowsOf } from '../db/helpers.js';
 import { syncOutlook } from '../integrations/outlook.js';
 import { ringcentralHousekeeping } from '../integrations/ringcentral.js';
 import { attachRecording } from '../integrations/delivery.js';
+import { drainInbound, inboundDir } from '../integrations/hostmail.js';
+import { cfg } from '../integrations/settings.js';
+import { receiveReply } from './inbound.js';
 
 const LOCK_KEY = 4207061; // only one worker process does the work at a time
 
@@ -109,6 +112,7 @@ export async function tick() {
     await loadIntegrationSettings(); // pick up keys saved in Settings → Integrations (other processes)
     await processDueRuns();
     await deliverQueued();
+    await readEmailReplies().catch((e) => console.error('reading email replies failed', e));
     await syncOutlook().catch((e) => console.error('Outlook sync failed', e));
     await ringcentralHousekeeping(attachRecording).catch((e) => console.error('RingCentral housekeeping failed', e));
     // Calls whose end Twilio never reported (lost webhook): close them after 4 hours and free the agent.
@@ -165,4 +169,15 @@ export function startWorker(everyMs = 15_000) {
   const run = async () => { if (busy || sleeping()) return; busy = true; try { await tick(); } catch (e) { console.error('worker tick failed', e); } finally { busy = false; } };
   setTimeout(run, 2000);
   return setInterval(run, everyMs);
+}
+
+/** Customer email replies saved by the hosting mail pipe: reply+l.<lead id>@… goes back into that lead's conversation. */
+export async function readEmailReplies() {
+  const h = cfg.hostMail();
+  if (!h.on || !h.replyDomain) return 0;
+  return drainInbound(inboundDir(h.inboundDir), async (m) => {
+    const hit = m.to.match(/reply\+([lc])\.([0-9a-f-]{36})@/i);
+    if (!hit || hit[1].toLowerCase() !== 'l' || m.autoReply || !m.text) return; // not a reply to a lead, or an out-of-office
+    await receiveReply(hit[2].toLowerCase(), 'email', m.text.slice(0, 5000), m.subject.slice(0, 240));
+  });
 }

@@ -34,6 +34,13 @@ export const GROUPS: Group[] = [
     { key: 'RINGCENTRAL_CLIENT_SECRET', label: 'Client secret', secret: true },
     { key: 'RINGCENTRAL_SERVER', label: 'Server', placeholder: 'https://platform.ringcentral.com', hint: 'Leave empty for live use. For RingCentral’s test environment use https://platform.devtest.ringcentral.com.' },
   ] },
+  { id: 'hostmail', name: 'Email through your hosting (free)', about: 'Sends email through this server’s own mail system instead of SendGrid: no outside account or daily cap. Each email shows the sending agent’s name and replies go to the agent’s own inbox and back into Bliss. Needs a domain you control, set up for email in cPanel (DKIM and SPF on), and its catch-all address piped to the Bliss reply folder.', fields: [
+    { key: 'EMAIL_PROVIDER', label: 'Send email with', placeholder: 'hosting', hint: 'Type hosting to use this server. Leave empty to keep using SendGrid.' },
+    { key: 'EMAIL_FROM', label: 'From address', placeholder: 'team@yourdomain.com', hint: 'An address on your own domain. The display name changes to the agent who sends.' },
+    { key: 'EMAIL_FROM_NAME', label: 'From name for automatic emails', placeholder: 'Kriener Agency' },
+    { key: 'EMAIL_REPLY_DOMAIN', label: 'Reply domain', placeholder: 'yourdomain.com', hint: 'Replies to reply+…@this domain come back into the lead’s conversation.' },
+    { key: 'EMAIL_INBOUND_DIR', label: 'Reply folder (advanced)', placeholder: '~/bliss-inbound', hint: 'Where the catch-all pipe saves incoming email. Leave empty for the default.' },
+  ] },
   { id: 'sendgrid', name: 'SendGrid: email', about: 'API key with Mail Send permission, and a sender on an authenticated domain. Inbound fields are for email replies.', fields: [
     { key: 'SENDGRID_API_KEY', label: 'API key', secret: true, placeholder: 'SG.…' },
     { key: 'SENDGRID_FROM_EMAIL', label: 'From email', placeholder: 'quotes@youragency.com' },
