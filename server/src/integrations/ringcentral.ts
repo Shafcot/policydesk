@@ -179,7 +179,7 @@ export async function lineFor(userId: string | null | undefined) {
   const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
   if (!user?.twilioNumber) return null;
   const n = await db.query.phoneNumbers.findFirst({ where: eq(phoneNumbers.number, user.twilioNumber) });
-  return { number: user.twilioNumber, provider: (n?.provider === 'ringcentral' || n?.provider === 'ghl' ? n.provider : 'twilio') as 'twilio' | 'ringcentral' | 'ghl' };
+  return { number: user.twilioNumber, provider: (n?.provider === 'ringcentral' || n?.provider === 'ghl' ? n.provider : 'twilio') as 'twilio' | 'ringcentral' | 'ghl', inTwilio: !!n?.twilioSid };
 }
 
 /** Sends a text from the user's RingCentral number. */
