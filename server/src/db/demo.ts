@@ -38,6 +38,7 @@ const SUMMARY: Record<CallResult, (f: string, line: string) => string> = {
   quoted: (_f, l) => `Quoted ${l}. Lead reviewing with household; follow up in two days.`,
   sold: (_f, l) => `Sold ${l}. Policy bound; documents emailed.`,
   lost: () => 'Lost to a retention offer from the current carrier. Candidate for 5-month re-quote.',
+  recorded: () => 'Recorded call.',
 };
 
 export async function seedDemo() {

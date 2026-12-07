@@ -15,7 +15,10 @@ export const STAGE_LABELS: Record<Stage, string> = {
   recycled: 'Recycled',
 };
 
-export const CALL_RESULTS = ['no_answer', 'voicemail', 'sent_text', 'call_back', 'needs_quote', 'quoted', 'sold', 'lost'] as const;
+/** Results an agent can pick when logging a call. */
+export const LOGGABLE_RESULTS = ['no_answer', 'voicemail', 'sent_text', 'call_back', 'needs_quote', 'quoted', 'sold', 'lost'] as const;
+/** 'recorded' = a recorded call the agent never logged a result for; added by the system so the recording shows on the lead. */
+export const CALL_RESULTS = [...LOGGABLE_RESULTS, 'recorded'] as const;
 export type CallResult = (typeof CALL_RESULTS)[number];
 
 /** Results where the lead was not actually reached. */
@@ -31,6 +34,7 @@ export const RESULT_STAGE: Record<CallResult, Stage> = {
   quoted: 'quoted',
   sold: 'won',
   lost: 'lost',
+  recorded: 'attempted', // never applied: the system adds these without moving the lead
 };
 
 /** Bad-lead categories (client request): kept out of the dialer queue and automations, reported in Admin. */

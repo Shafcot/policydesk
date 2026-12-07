@@ -4,7 +4,7 @@ import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { automationRuns, automations, campaigns, customers, leads, tasks } from '../db/schema.js';
-import { ACTIONS, CALL_RESULTS, CONDITIONS, STAGES, TRIGGERS } from '../domain.js';
+import { ACTIONS, LOGGABLE_RESULTS, CONDITIONS, STAGES, TRIGGERS } from '../domain.js';
 import { env } from '../config.js';
 import { ah, badRequest, notFound } from '../lib/http.js';
 import { requireAdmin, type AuthedRequest } from '../middleware/auth.js';
@@ -28,7 +28,7 @@ const AutomationIn = z.object({
   name: z.string().min(1).max(120),
   active: z.boolean(),
   trigger: z.enum(TRIGGERS),
-  triggerConfig: z.object({ stages: z.array(z.enum(STAGES)).optional(), results: z.array(z.enum(CALL_RESULTS)).optional(), daysBefore: z.array(z.number().int().min(0).max(365)).optional(), days: z.number().int().min(1).max(365).optional(), sources: z.array(z.string().min(1).max(80)).max(50).optional() }),
+  triggerConfig: z.object({ stages: z.array(z.enum(STAGES)).optional(), results: z.array(z.enum(LOGGABLE_RESULTS)).optional(), daysBefore: z.array(z.number().int().min(0).max(365)).optional(), days: z.number().int().min(1).max(365).optional(), sources: z.array(z.string().min(1).max(80)).max(50).optional() }),
   steps: z.array(StepSchema).max(200),
   stopOnReply: z.boolean(), stopOnBooking: z.boolean(), stopOnWonLost: z.boolean(), businessHoursOnly: z.boolean(),
 });
