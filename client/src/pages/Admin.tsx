@@ -157,7 +157,7 @@ function UserModal({ user, onClose, onInvited }: { user: User | null; onClose: (
 
 type Settings = {
   assignRule: 'round_robin' | 'availability' | 'line'; skipOffline: boolean; skipAtLimit: boolean;
-  attemptsDay1: number; attemptsPerDay: number; maxAttempts: number; retryHours: number; dialerDelaySec: number; voicemailDrop: string; hiddenFromReports: string[]; requoteMonths: number; autoRequote: boolean; autoRecycle: boolean;
+  attemptsDay1: number; attemptsPerDay: number; maxAttempts: number; retryHours: number; dialerDelaySec: number; voicemailDrop: string; business: { legalName: string; address: string; phone: string; email: string; website: string }; hiddenFromReports: string[]; requoteMonths: number; autoRequote: boolean; autoRecycle: boolean;
   teamTarget: number; teamTargetVisible: boolean; businessDays: string[]; businessOpen: string; businessClose: string; timezone: string;
   reviewLinks: { google: string; facebook: string; yelp: string }; optOutKeywords: string[];
   customFields: { key: string; label: string; type: 'text' | 'number' | 'date' }[]; reminderMinutes: number; screeningQuestions: string[];
@@ -244,6 +244,12 @@ export function SettingsPage() {
               <div className="field"><label htmlFor="b-color">Brand color</label><input id="b-color" className="input" type="color" style={{ height: 40, padding: 3 }} value={a.brandColor ?? '#1a64c8'} onChange={(e) => setAgency({ ...agency, brandColor: e.target.value })} /></div>
             </div>
             <p className="help">Logo upload arrives with file storage once hosting is decided. Each agency gets its own name and colors (white-label).</p>
+            <h2 style={{ marginTop: 18 }}>Business details for public pages</h2>
+            <p className="help">Shown on <a href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a>, <a href="/sms-terms" target="_blank" rel="noreferrer">Text messaging terms</a> and <a href="/get-a-quote" target="_blank" rel="noreferrer">Get a quote</a>. Carriers check these pages when approving business texting.</p>
+            <div className="form-grid">
+              {([['legalName', 'Legal business name'], ['address', 'Business address'], ['phone', 'Business phone'], ['email', 'Business email'], ['website', 'Website']] as const).map(([k, n]) => (
+                <div className="field" key={k}><label htmlFor={`biz-${k}`}>{n}</label><input id={`biz-${k}`} className="input" value={s.business?.[k] ?? ''} onChange={(e) => set('business', { ...(s.business ?? { legalName: '', address: '', phone: '', email: '', website: '' }), [k]: e.target.value })} /></div>))}
+            </div>
           </>}
           {tab === 'optout' && <>
             <h2>Opt-out (STOP) handling</h2>

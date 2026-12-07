@@ -71,6 +71,8 @@ export type AgencySettings = {
   hiddenFromReports: string[];
   /** What "Voicemail" on the call bar leaves on the customer's voicemail. Empty = the built-in message. */
   voicemailDrop: string;
+  /** Shown on the public Privacy, Text messaging terms and Get a quote pages (carrier texting registration needs them). */
+  business: { legalName: string; address: string; phone: string; email: string; website: string };
   requoteMonths: number;
   autoRequote: boolean;
   autoRecycle: boolean;
@@ -129,6 +131,7 @@ export const DEFAULT_SETTINGS: AgencySettings = {
   dialerDelaySec: 20,
   hiddenFromReports: [],
   voicemailDrop: '',
+  business: { legalName: '', address: '', phone: '', email: '', website: '' },
   requoteMonths: 5,
   autoRequote: true,
   autoRecycle: true,

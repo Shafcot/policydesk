@@ -623,3 +623,16 @@ html{background:var(--bg)}
 .lead-embed{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg,14px);overflow:hidden}
 .lead-embed .drawer-h{position:static}
 .lead-embed .drawer-b{overflow:visible;max-height:none}
+
+/* Public legal / quote pages */
+.legal-wrap { min-height: 100vh; display: flex; justify-content: center; padding: 32px 16px; background: var(--bg); }
+.legal { max-width: 760px; width: 100%; padding: 32px 36px; line-height: 1.6; }
+.legal h1 { margin: 2px 0 4px; font-size: 26px; }
+.legal h2 { margin: 22px 0 6px; font-size: 17px; }
+.legal p { margin: 8px 0; }
+.legal hr { border: 0; border-top: 1px solid var(--line); margin: 24px 0 10px; }
+.legal-org { font-weight: 600; margin: 0; }
+.legal-foot, .legal-links { font-size: 13px; }
+.quote-form .consent { align-items: flex-start; gap: 10px; margin: 14px 0; font-size: 13px; line-height: 1.5; }
+.quote-form .consent input { margin-top: 3px; flex: none; }
+.quote-form .hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }

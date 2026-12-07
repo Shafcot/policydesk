@@ -3,7 +3,7 @@ import { useAuth } from './lib/auth';
 import { Shell } from './components/Shell';
 import { Login } from './pages/Login';
 import { AcceptInvite } from './pages/AcceptInvite';
-import { BookingPage, ForgotPassword, ResetPassword } from './pages/PublicPages';
+import { BookingPage, ForgotPassword, PrivacyPage, QuotePage, ResetPassword, SmsTermsPage } from './pages/PublicPages';
 import { Dashboard } from './pages/Dashboard';
 import { Leads } from './pages/Leads';
 import { Pipeline } from './pages/Pipeline';
@@ -25,6 +25,9 @@ export function App() {
   if (pathname === '/accept-invite') return <AcceptInvite />;
   if (pathname === '/forgot-password') return <ForgotPassword />;
   if (pathname === '/reset-password') return <ResetPassword />;
+  if (pathname === '/privacy') return <PrivacyPage />;
+  if (pathname === '/sms-terms') return <SmsTermsPage />;
+  if (pathname === '/get-a-quote') return <QuotePage />;
   if (pathname.startsWith('/book/')) return <BookingPage slug={decodeURIComponent(pathname.slice(6))} />;
   if (loading) return <div className="empty">Loading…</div>;
   if (!user) return <Login />;
