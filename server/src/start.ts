@@ -18,4 +18,6 @@ if (email && !(await db.query.agencies.findFirst())) {
   await createAgency({ agencyName: process.env.SETUP_AGENCY_NAME?.trim() || 'My Agency', ownerName: process.env.SETUP_ADMIN_NAME?.trim() || 'Admin', email, password });
   console.log(`Created the agency and Super Admin ${email}. Remove SETUP_ADMIN_PASSWORD from the environment now.`);
 }
+await (await import('./integrations/store.js')).loadIntegrationSettings();
+await (await import('./routes/numbers.js')).adoptTwilioNumbers().catch((e) => console.error('moving numbers to Twilio failed', e));
 await import('./index.js');

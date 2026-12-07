@@ -8,7 +8,7 @@ import { phoneNumbers, users } from '../db/schema.js';
 import { ah, badRequest, notFound } from '../lib/http.js';
 import { requireAdmin, type AuthedRequest } from '../middleware/auth.js';
 import { cfg, enabled } from '../integrations/settings.js';
-import { GhlError, importGhlNumbers } from '../integrations/ghl.js';
+import { GhlError, importGhlNumbers, matchUser } from '../integrations/ghl.js';
 import { toE164 } from '../integrations/phone.js';
 import { twilioClient } from '../integrations/twilio.js';
 import { verifiedCallerIds } from '../integrations/callflow.js';
@@ -44,6 +44,45 @@ async function connectToCrm(sid: string) {
   await c.incomingPhoneNumbers(sid).update({ voiceUrl: `${base}/webhooks/twilio/inbound`, voiceMethod: 'POST', ...(ms ? {} : { smsUrl: `${base}/webhooks/twilio/sms`, smsMethod: 'POST' }) });
   if (ms) await c.messaging.v1.services(ms).phoneNumbers.create({ phoneNumberSid: sid }).catch((e: { code?: number }) => { if (e.code !== 21710 && e.code !== 21712) throw e; }); // already in the service
   return true;
+}
+
+/** Which active teammate a number's label names: the usual name match, else a first name only one teammate has ("Heather - Farmers Ins"). */
+function ownerFromLabel<U extends { id: string; name: string }>(label: string, team: U[]) {
+  const m = matchUser(label, team);
+  if (m) return m;
+  const first = label.trim().split(/[\s\-–,]+/)[0]?.toLowerCase();
+  if (!first || first.length < 3) return null;
+  const hits = team.filter((u) => u.name.trim().split(/\s+/)[0]?.toLowerCase() === first);
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/**
+ * Numbers moved into the Twilio account (ported from RingCentral or GoHighLevel) that Bliss still lists as outside numbers:
+ * switch them to Twilio, point their calls and texts at Bliss, and give each unassigned one to the teammate its label names.
+ * Safe to run repeatedly; runs at startup and from "Sync from Twilio".
+ */
+export async function adoptTwilioNumbers(all?: { sid: string; phoneNumber: string }[]) {
+  if (!twilioRest()) return { adopted: 0, assigned: 0 };
+  const outside = await db.select().from(phoneNumbers).where(ne(phoneNumbers.provider, 'twilio'));
+  const stale = await db.select().from(phoneNumbers).where(and(eq(phoneNumbers.provider, 'twilio'), sql`${phoneNumbers.twilioSid} is null`));
+  const rows = [...outside, ...stale];
+  if (!rows.length) return { adopted: 0, assigned: 0 };
+  const inTwilio = new Map((all ?? await twilioClient().incomingPhoneNumbers.list({ limit: 500 })).map((p) => [p.phoneNumber, p.sid]));
+  let adopted = 0, assigned = 0;
+  for (const n of rows) {
+    const sid = inTwilio.get(n.number);
+    if (!sid) continue;
+    await db.update(phoneNumbers).set({ provider: 'twilio', twilioSid: sid }).where(eq(phoneNumbers.id, n.id));
+    await connectToCrm(sid).catch((e) => console.error('could not point number at Bliss', n.number, e instanceof Error ? e.message : e));
+    adopted++;
+    if (!n.userId && n.label) {
+      const team = (await db.query.users.findMany({ where: and(eq(users.agencyId, n.agencyId), eq(users.active, true)) })).filter((u) => !u.twilioNumber);
+      const owner = ownerFromLabel(n.label, team);
+      if (owner) { await assign(db, n.agencyId, n.id, owner.id); assigned++; }
+    }
+  }
+  if (adopted) console.log(`Moved ${adopted} numbers to Twilio (${assigned} assigned)`);
+  return { adopted, assigned };
 }
 
 const list = async (agencyId: string) => {
@@ -93,7 +132,8 @@ numbersRouter.post('/admin/numbers/sync', requireAdmin, ah<AuthedRequest>(async 
     await connectToCrm(p.sid).catch(() => undefined);
     added++;
   }
-  res.json({ added, total: all.length });
+  const { adopted } = await adoptTwilioNumbers(all);
+  res.json({ added: added + adopted, total: all.length });
 }));
 
 /** Adds the GoHighLevel sub-account's numbers (texts go through GoHighLevel) and gives each to the user it is named after. */
