@@ -13,7 +13,8 @@ type Op = [string, string | null, Record<string, unknown>];
 let log: Op[] = [];
 let n = 0;
 const sid = () => `CA${String(++n).padStart(32, '0')}`;
-const calls$ = Object.assign((s: string) => ({ update: async (v: Record<string, unknown>) => { log.push(['call.update', s, v]); return {}; } }), {
+const legStatus = new Map<string, string>();
+const calls$ = Object.assign((s: string) => ({ update: async (v: Record<string, unknown>) => { log.push(['call.update', s, v]); return {}; }, fetch: async () => ({ status: legStatus.get(s) ?? 'ringing' }) }), {
   create: async (v: Record<string, unknown>) => { const s = sid(); log.push(['call.create', s, v]); return { sid: s }; },
 });
 const conferences$ = (s: string) => ({
@@ -252,6 +253,47 @@ describe('main number phone menu', () => {
     await hook(`conf-events?id=${live.id}`, { StatusCallbackEvent: 'participant-leave', CallSid: callerSid });
     expect(await lc(live.id)).toMatchObject({ status: 'ended', endReason: 'abandoned' });
     expect(log.some((o) => o[0] === 'call.update' && o[1] === live.agentCallSid && o[2].status === 'canceled')).toBe(true);
+    await setSettings({ phoneMenu: DEFAULT_SETTINGS.phoneMenu });
+  });
+});
+
+describe('several people on a line', () => {
+  const MAIN = '+15125550100';
+  it('rings everyone available at once; the first to answer gets the call and the other phones stop', async () => {
+    const maya = await user(MAYA), daniel = await user(DANIEL);
+    await setSettings({ ...open24, phoneMenu: { ...DEFAULT_SETTINGS.phoneMenu, enabled: true, mainNumber: MAIN, options: [{ digit: '2', label: 'sales', userIds: [maya.id, daniel.id] }] } });
+    const callerSid = sid();
+    await hook('menu?agency=' + maya.agencyId, { Digits: '2', From: '+14155550171', CallSid: callerSid });
+    const rings = log.filter((o) => o[0] === 'call.create');
+    expect(rings.map((o) => o[2].to)).toEqual([`client:${maya.id}`, `client:${daniel.id}`]);
+    const live = await latestLive();
+    const danielLeg = rings[1][1]!, mayaLeg = rings[0][1]!;
+    const joined = await hook(`agent-join?id=${live.id}&agent=${daniel.id}`, { CallSid: danielLeg });
+    expect(joined.text).toContain('<Conference');
+    expect(await lc(live.id)).toMatchObject({ status: 'active', agentId: daniel.id, agentCallSid: danielLeg });
+    expect(log.some((o) => o[0] === 'call.update' && o[1] === mayaLeg && o[2].status === 'canceled')).toBe(true);
+    // Maya picks up a moment too late: she is hung up, the call stays Daniel's.
+    const late = await hook(`agent-join?id=${live.id}&agent=${maya.id}`, { CallSid: mayaLeg });
+    expect(late.text).toContain('<Hangup');
+    expect((await lc(live.id)).agentId).toBe(daniel.id);
+    await db.update(users).set({ status: 'available' });
+  });
+
+  it('nobody answers → one voicemail, not one per phone', async () => {
+    const maya = await user(MAYA), daniel = await user(DANIEL);
+    const callerSid = sid();
+    await hook('menu?agency=' + maya.agencyId, { Digits: '2', From: '+14155550172', CallSid: callerSid });
+    const [a, b] = log.filter((o) => o[0] === 'call.create').map((o) => o[1]!);
+    const live = await latestLive();
+    legStatus.set(a, 'no-answer');
+    await hook(`agent-status?id=${live.id}&agent=${maya.id}`, { CallStatus: 'no-answer', CallSid: a });
+    expect((await lc(live.id)).status).toBe('ringing'); // Daniel's phone is still ringing
+    legStatus.set(b, 'no-answer');
+    await hook(`agent-status?id=${live.id}&agent=${daniel.id}`, { CallStatus: 'no-answer', CallSid: b });
+    expect(await lc(live.id)).toMatchObject({ status: 'ended', endReason: 'missed' });
+    const vm = log.filter((o) => o[0] === 'call.update' && o[1] === callerSid && String(o[2].url).includes('/vm?'));
+    expect(vm).toHaveLength(1);
+    expect(String(vm[0][2].url)).toContain(`agent=${maya.id}`);
     await setSettings({ phoneMenu: DEFAULT_SETTINGS.phoneMenu });
   });
 });

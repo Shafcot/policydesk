@@ -53,5 +53,20 @@ export async function ensureUtf8mb4() {
 export async function runMigrations() {
   await ensureUtf8mb4();
   await migrate(db, { migrationsFolder: fileURLToPath(new URL('../../drizzle', import.meta.url)) });
+  await ensureColumns();
   await ensureUtf8mb4();
+}
+
+/**
+ * Columns added after the last migration file. Updates ship only the built code (not the migrations folder),
+ * so these are added here, once, if missing.
+ */
+const EXTRA_COLUMNS: [table: string, column: string, ddl: string][] = [
+  ['live_calls', 'ring_legs', 'json'],
+];
+async function ensureColumns() {
+  for (const [table, column, ddl] of EXTRA_COLUMNS) {
+    const [rows] = await pool.query('SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', [table, column]) as unknown as [unknown[]];
+    if (!rows.length) await pool.query(`ALTER TABLE \`${table}\` ADD \`${column}\` ${ddl}`);
+  }
 }
