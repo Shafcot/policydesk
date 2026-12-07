@@ -278,33 +278,55 @@ async function route(vr: VR, r: { agencyId: string; candidates: string[]; anyAge
   pool = pool.filter((u) => !u.inviteToken);
   const order = new Map(r.candidates.map((id, i) => [id, i]));
   pool.sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99));
-  const agent = pool.find((u) => u.status === 'available');
+  // Everyone available on this line rings at once; the first to answer gets the call.
+  const ringing = pool.filter((u) => u.status === 'available').slice(0, 10);
+  const agent = ringing[0];
   const voicemailFor = agent?.id ?? r.candidates[0] ?? null;
   if (!agent || !cfg.twilio().accountSid) {
     vr.say('Sorry, nobody is available to take your call right now.');
     return voicemailTwiml(vr, { agencyId: r.agencyId, userId: voicemailFor, from: r.from, callSid: r.callSid });
   }
   const [c] = await insertReturning(db, liveCalls, { agencyId: r.agencyId, direction: 'in', agentId: agent.id, customerCallSid: r.callSid, customerNumber: r.from, leadId: r.leadId });
-  try {
-    const leg = await twilioClient().calls.create({
-      to: `client:${agent.id}`, from: r.from, timeout: 20,
-      url: hook('agent-join', c.id), statusCallback: hook('agent-status', c.id), statusCallbackEvent: ['answered', 'completed'],
-    });
-    const withLeg = await patchLive(c.id, { agentCallSid: leg.sid, logCallSid: leg.sid });
-    await incoming(withLeg, agent.id, r.label);
-    joinRoom(vr, c.id, { label: 'customer', start: false, wait: true });
-  } catch (e) {
-    console.error('ringing agent failed', e);
+  const legs: { userId: string; sid: string }[] = [];
+  for (const u of ringing) {
+    try {
+      const leg = await twilioClient().calls.create({
+        to: `client:${u.id}`, from: r.from, timeout: RING_SECONDS,
+        url: hook('agent-join', c.id, `&agent=${u.id}`), statusCallback: hook('agent-status', c.id, `&agent=${u.id}`), statusCallbackEvent: ['answered', 'completed'],
+      });
+      legs.push({ userId: u.id, sid: leg.sid });
+    } catch (e) { console.error('ringing agent failed', u.id, e); }
+  }
+  if (!legs.length) {
     await patchLive(c.id, { status: 'ended', endedAt: new Date(), endReason: 'failed' });
     vr.say('Sorry, we could not connect your call.');
-    voicemailTwiml(vr, { agencyId: r.agencyId, userId: agent.id, from: r.from, callSid: r.callSid });
+    return voicemailTwiml(vr, { agencyId: r.agencyId, userId: agent.id, from: r.from, callSid: r.callSid });
   }
+  const withLeg = await patchLive(c.id, { agentId: legs[0].userId, agentCallSid: legs[0].sid, logCallSid: legs[0].sid, ringLegs: legs });
+  for (const l of legs) await incoming(withLeg, l.userId, r.label, undefined, l.sid);
+  // Backstop: if nobody has answered once every phone has stopped ringing, the caller goes to voicemail.
+  if (legs.length > 1) setTimeout(() => { missedByAll(c.id).catch((e) => console.error('voicemail backstop failed', e)); }, (RING_SECONDS + 5) * 1000).unref?.();
+  joinRoom(vr, c.id, { label: 'customer', start: false, wait: true });
+}
+
+const RING_SECONDS = 20;
+/** Who a voicemail is for when several people rang: the first person rung (the line's owner when it's a direct line). */
+const r0 = (c: Live) => c.ringLegs?.[0]?.userId ?? c.agentId;
+
+/** Nobody answered: end the call record once (whichever check gets here first) and send the caller to voicemail. */
+async function missedByAll(id: string, voicemailFor?: string | null) {
+  const r = await db.update(liveCalls).set({ status: 'ended', endedAt: new Date(), endReason: 'missed' }).where(and(eq(liveCalls.id, id), eq(liveCalls.status, 'ringing')));
+  if (!((r as unknown as [{ affectedRows?: number }])[0]?.affectedRows)) return;
+  const c = (await live(id))!;
+  for (const l of c.ringLegs ?? []) await twilioClient().calls(l.sid).update({ status: 'canceled' }).catch(() => undefined);
+  if (c.customerCallSid) await twilioClient().calls(c.customerCallSid).update({ url: hook('vm', c.id, voicemailFor ? `&agent=${voicemailFor}` : ''), method: 'POST' }).catch((e) => console.warn('voicemail redirect failed', e));
+  await push(c, 'ended');
 }
 
 /** Tells the ringing agent's browser who is calling, so the call bar can show the lead. */
-async function incoming(c: Live, userId: string, label: string, transferFrom?: string) {
+async function incoming(c: Live, userId: string, label: string, transferFrom?: string, legSid?: string) {
   const lead = c.leadId ? await db.query.leads.findFirst({ where: eq(leads.id, c.leadId) }) : null;
-  emit(c.agencyId, userId, 'call:incoming', { id: c.id, callSid: c.transfer?.userId === userId ? c.transfer.callSid : c.agentCallSid, number: c.customerNumber, leadId: lead?.id ?? null, leadName: lead ? `${lead.firstName} ${lead.lastName}` : null, label, transferFrom: transferFrom ?? null });
+  emit(c.agencyId, userId, 'call:incoming', { id: c.id, callSid: legSid ?? (c.transfer?.userId === userId ? c.transfer.callSid : c.agentCallSid), number: c.customerNumber, leadId: lead?.id ?? null, leadName: lead ? `${lead.firstName} ${lead.lastName}` : null, label, transferFrom: transferFrom ?? null });
   emit(c.agencyId, null, 'calls:changed', { id: c.id });
 }
 
@@ -313,6 +335,17 @@ callWebhooks.post('/agent-join', form, requireTwilioSignature, ah(async (req, re
   const vr = voiceResponse();
   const c = await live(String(req.query.id));
   if (!c || c.status === 'ended') { vr.hangup(); return xml(res, vr); }
+  const legSid = String(req.body.CallSid ?? '');
+  const agentId = req.query.agent ? String(req.query.agent) : null;
+  if (c.ringLegs && c.ringLegs.length > 1 && agentId) {
+    // Several phones rang: the first to answer claims the call, the rest stop ringing.
+    const r = await db.update(liveCalls).set({ agentId, agentCallSid: legSid, logCallSid: legSid, status: 'active', answeredAt: new Date() })
+      .where(and(eq(liveCalls.id, c.id), eq(liveCalls.status, 'ringing')));
+    if (!((r as unknown as [{ affectedRows?: number }])[0]?.affectedRows)) { vr.hangup(); return xml(res, vr); }
+    for (const l of c.ringLegs) if (l.sid !== legSid) await twilioClient().calls(l.sid).update({ status: 'canceled' }).catch(() => undefined);
+    await setOnCall(agentId, true);
+    await push((await live(c.id))!, 'connected');
+  }
   joinRoom(vr, c.id, { label: 'agent' });
   xml(res, vr);
 }));
@@ -321,6 +354,17 @@ callWebhooks.post('/agent-status', form, requireTwilioSignature, ah(async (req, 
   const c = await live(String(req.query.id));
   if (!c || c.status === 'ended') return res.sendStatus(204);
   const st = String(req.body.CallStatus ?? '');
+  const legSid = String(req.body.CallSid ?? '');
+  if (c.ringLegs && c.ringLegs.length > 1) {
+    // Ringing several phones: answering is handled when the call is picked up; a phone that stops ringing only
+    // matters if every other phone has stopped too.
+    if (c.status === 'ringing' && ['busy', 'no-answer', 'failed', 'canceled', 'completed'].includes(st)) {
+      const others = c.ringLegs.filter((l) => l.sid !== legSid);
+      const states = await Promise.all(others.map((l) => twilioClient().calls(l.sid).fetch().then((x: { status?: string }) => x.status ?? 'unknown').catch(() => 'unknown')));
+      if (states.every((x) => ['busy', 'no-answer', 'failed', 'canceled', 'completed'].includes(x))) await missedByAll(c.id, r0(c));
+    }
+    return res.sendStatus(204);
+  }
   if (st === 'in-progress') { await setOnCall(c.agentId, true); await push(await patchLive(c.id, { status: 'active', answeredAt: new Date() }), 'connected'); }
   else if (c.status === 'ringing' && ['busy', 'no-answer', 'failed', 'canceled', 'completed'].includes(st)) {
     // Not answered: the caller leaves a voicemail for that agent.
