@@ -8,7 +8,7 @@ import { ah, badRequest, notFound } from '../lib/http.js';
 import { requireAdmin, type AuthedRequest } from '../middleware/auth.js';
 import { integrationStatus, cfg, enabled, rawSetting, sourceOf } from '../integrations/settings.js';
 import { GROUPS, fieldDef, saveIntegrationSettings } from '../integrations/store.js';
-import { openai } from '../integrations/providers.js';
+import { openai, sendEmail } from '../integrations/providers.js';
 import { twilioClient } from '../integrations/twilio.js';
 import { testOutlook } from '../integrations/outlook.js';
 import { testRingCentralKeys } from '../integrations/ringcentral.js';
@@ -165,6 +165,14 @@ integrationsRouter.post('/admin/integrations/test/:group', requireAdmin, ah<Auth
       const scopes = ((await r.json()) as { scopes?: string[] }).scopes ?? [];
       if (!scopes.includes('mail.send')) return fail('This API key does not have Mail Send permission.');
       return ok(`API key works and can send mail.${s.from ? '' : ' Add a From email to start sending.'}`);
+    }
+    if (g === 'hostmail') {
+      const h = cfg.hostMail();
+      if (!h.on) return fail('Type hosting in "Send email with" and save first.');
+      if (!h.from) return fail('Add the From email first.');
+      const to = typeof req.body?.to === 'string' && req.body.to.includes('@') ? req.body.to.trim() : req.user.email;
+      await sendEmail({ to, subject: 'Bliss test email', text: `This is a test email from Bliss, sent through your hosting server.\n\nIf you can read this, email sending works.`, replyTo: req.user.email, fromName: h.fromName || undefined });
+      return ok(`Test email handed to the server for ${to}. Check that inbox (and spam) in a minute.`);
     }
     if (g === 'openai') {
       if (!cfg.openai().apiKey) return fail('Add the API key first.');
