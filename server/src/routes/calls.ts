@@ -109,7 +109,7 @@ callsRouter.get('/voicemails', ah<AuthedRequest>(async (req, res) => {
   const rows = await db.select({ v: voicemails, firstName: leads.firstName, lastName: leads.lastName, userName: users.name }).from(voicemails)
     .leftJoin(leads, eq(voicemails.leadId, leads.id)).leftJoin(users, eq(voicemails.userId, users.id))
     .where(and(eq(voicemails.agencyId, req.user.agencyId), scope)).orderBy(desc(voicemails.createdAt)).limit(50);
-  res.json(rows.map(({ v, firstName, lastName, userName }) => ({ ...v, recordingUrl: undefined, leadName: firstName ? `${firstName} ${lastName}` : null, userName, audio: signPath(`/media/voicemails/${v.id}`, 3600) })));
+  res.json(rows.map(({ v, firstName, lastName, userName }) => ({ ...v, recordingUrl: undefined, leadName: firstName ? `${firstName} ${lastName}` : null, userName, audio: signPath(`/media/voicemails/${v.id}`, 0) })));
 }));
 callsRouter.patch('/voicemails/:id', ah<AuthedRequest>(async (req, res) => {
   const v = await db.query.voicemails.findFirst({ where: and(eq(voicemails.id, String(req.params.id)), eq(voicemails.agencyId, req.user.agencyId)) });

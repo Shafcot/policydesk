@@ -280,10 +280,19 @@ function LeadAutomations({ leadId, onRemove }: { leadId: string; onRemove: () =>
   );
 }
 
-/** Loads a short-lived signed link, then plays the call recording. */
+/** Loads the recording's permanent link, then plays it; the link can be copied and shared. */
 function Recording({ callId }: { callId: string }) {
   const [url, setUrl] = useState<string | null>(null);
   const [err, setErr] = useState(false);
-  if (!url) return <button className="btn sm" onClick={() => api<{ url: string }>(`/calls/${callId}/recording-url`).then((r) => setUrl(r.url)).catch(() => setErr(true))}><Icon name="play" className="sm fill" />{err ? 'Recording unavailable — retry' : 'Play recording'}</button>;
-  return <audio controls autoPlay src={url} style={{ width: '100%' }} onError={() => { setUrl(null); setErr(true); }} />;
+  const toast = useToast();
+  const copy = async () => {
+    try {
+      const u = url ?? (await api<{ url: string }>(`/calls/${callId}/recording-url`)).url;
+      await navigator.clipboard.writeText(new URL(u, window.location.origin).href);
+      toast('Recording link copied');
+    } catch { toast('Couldn’t copy the link', 'alert'); }
+  };
+  const copyBtn = <button className="btn sm ghost" onClick={() => void copy()}>Copy link</button>;
+  if (!url) return <div className="row" style={{ gap: 6 }}><button className="btn sm" onClick={() => api<{ url: string }>(`/calls/${callId}/recording-url`).then((r) => setUrl(r.url)).catch(() => setErr(true))}><Icon name="play" className="sm fill" />{err ? 'Recording unavailable — retry' : 'Play recording'}</button>{copyBtn}</div>;
+  return <div className="stack" style={{ gap: 4 }}><audio controls autoPlay src={url} style={{ width: '100%' }} onError={() => { setUrl(null); setErr(true); }} /><div>{copyBtn}</div></div>;
 }
