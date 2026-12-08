@@ -1,6 +1,6 @@
 import { RingCentralLink } from './RingCentralLink';
 import { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, qs } from '../lib/api';
 import { useAuth, useMe } from '../lib/auth';
@@ -61,7 +61,7 @@ export function Shell() {
     <CallProvider>
     <div id="app">
       <aside id="side" className={open ? 'open' : ''} aria-label="Main navigation">
-        <div className="brand"><img className="brand-logo" src="/brand/bliss-mark.png" alt="" /><div><b>{brand}</b><small>{agency?.name}</small></div></div>
+        <Link to="/" className="brand" aria-label="Home" style={{ textDecoration: 'none' }}><img className="brand-logo" src="/brand/bliss-mark.png" alt="" /><div><b>{brand}</b><small>{agency?.name}</small></div></Link>
         <nav className="nav">
           {NAV.map(([group, items]) => {
             const vis = items.filter((i) => !i.admin || isAdmin);
