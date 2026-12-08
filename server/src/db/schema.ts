@@ -185,6 +185,8 @@ export const appointments = mysqlTable('appointments', {
   type: varchar('type', { length: 40 }).notNull(),
   status: apptStatusEnum('status').notNull().default('scheduled'),
   remindedAt: ts('reminded_at'),
+  /** Text the customer a reminder before it. Agents choose when booking (off unless ticked); self-booked ones keep it on. */
+  remindCustomer: boolean('remind_customer').notNull().default(true),
   /** Outlook / Microsoft 365 event created for this appointment. */
   outlookEventId: varchar('outlook_event_id', { length: 400 }),
   outlookSyncedAt: ts('outlook_synced_at'),

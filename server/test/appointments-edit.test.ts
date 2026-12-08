@@ -35,3 +35,21 @@ describe('appointment edits', () => {
     expect(found.body.map((l: { id: string }) => l.id)).toContain(lead.id);
   });
 });
+
+describe('customer reminder consent', () => {
+  it('only texts a reminder when the agent ticked it', async () => {
+    const { reminders } = await import('../src/services/jobs.js');
+    const { messages } = await import('../src/db/schema.js');
+    const admin = await as(ADMIN);
+    const maya = (await db.query.users.findFirst({ where: eq(users.email, MAYA) }))!;
+    const mk = async (last: string) => (await insertReturning(db, leads, { agencyId: maya.agencyId, firstName: 'Rem', lastName: last, phone: `(651) 555-${String(Math.floor(Math.random() * 9000) + 1000)}`, line: 'Auto', type: 'personal', source: 'Referral', agentId: maya.id }))[0];
+    const off = await mk('Off'), on = await mk('On');
+    const soon = new Date(Date.now() + 10 * 60e3).toISOString();
+    expect((await admin.post('/api/appointments', { leadId: off.id, startsAt: soon, type: 'Quote review' })).status).toBe(201);
+    expect((await admin.post('/api/appointments', { leadId: on.id, startsAt: soon, type: 'Quote review', remindCustomer: true })).status).toBe(201);
+    await reminders();
+    const sms = async (id: string) => (await db.select().from(messages).where(eq(messages.leadId, id))).filter((m) => m.channel === 'sms' && m.direction === 'out');
+    expect(await sms(off.id)).toHaveLength(0);
+    expect(await sms(on.id)).toHaveLength(1);
+  });
+});

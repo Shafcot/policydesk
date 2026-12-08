@@ -59,7 +59,7 @@ export type Lead = {
 export type Call = { id: string; startedAt: string; durationSec: number; result: CallResult; recordingUrl: string | null; summary: string | null; notes: string | null; transcript: { speaker: string; text: string }[] | null; transcriptStatus: string | null; userName: string | null; twilioSid?: string | null };
 export type Note = { id: string; body: string; createdAt: string; userName: string | null };
 export type Message = { id: string; channel: 'sms' | 'email'; direction: 'in' | 'out'; subject: string | null; body: string; automated: boolean; status: string; createdAt: string };
-export type Appointment = { id: string; startsAt: string; durationMin: number; type: string; status: 'scheduled' | 'done' | 'noshow' | 'cancelled'; userId: string };
+export type Appointment = { id: string; startsAt: string; durationMin: number; type: string; status: 'scheduled' | 'done' | 'noshow' | 'cancelled'; userId: string; remindCustomer?: boolean };
 export type Policy = { id: string; policyNumber: string; carrier: string; line: string; premium: number; renewalDate: string; effectiveDate: string; status?: string };
 export type LeadDetail = Lead & {
   agentName: string | null; lastCallByName: string | null; lockedByName: string | null;

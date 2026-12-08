@@ -133,7 +133,7 @@ function ApptModal({ a, onClose }: { a: Appt; onClose: () => void }) {
   const team = useTeam();
   const [edit, setEdit] = useState(false);
   const [lead, setLead] = useState<{ firstName: string; lastName: string } | null>(null);
-  const [f, setF] = useState({ when: toLocalInput(a.startsAt), type: a.type, userId: a.userId, durationMin: a.durationMin });
+  const [f, setF] = useState({ when: toLocalInput(a.startsAt), type: a.type, userId: a.userId, durationMin: a.durationMin, remind: a.remindCustomer ?? true });
   const done = (msg: string) => { ['appointments', 'lead', 'leads', 'dashboard', 'notifications'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast(msg); onClose(); };
   const fail = (e: unknown) => toast(e instanceof ApiError ? e.message : 'Could not update', 'alert');
   const set = useMutation({
@@ -149,7 +149,7 @@ function ApptModal({ a, onClose }: { a: Appt; onClose: () => void }) {
       if (nm && leadQ.data && (nm.firstName.trim() !== leadQ.data.firstName || (nm.lastName.trim() || '-') !== leadQ.data.lastName)) {
         await api(`/leads/${a.leadId}`, { method: 'PATCH', json: { firstName: nm.firstName.trim(), lastName: nm.lastName.trim() } });
       }
-      await api(`/appointments/${a.id}`, { method: 'PATCH', json: { startsAt: new Date(f.when).toISOString(), type: f.type, durationMin: f.durationMin, ...(isAdmin && f.userId !== a.userId ? { userId: f.userId } : {}) } });
+      await api(`/appointments/${a.id}`, { method: 'PATCH', json: { startsAt: new Date(f.when).toISOString(), type: f.type, durationMin: f.durationMin, remindCustomer: f.remind, ...(isAdmin && f.userId !== a.userId ? { userId: f.userId } : {}) } });
     },
     onSuccess: () => done('Appointment saved'), onError: fail,
   });
@@ -167,8 +167,9 @@ function ApptModal({ a, onClose }: { a: Appt; onClose: () => void }) {
         <div className="field"><label htmlFor="ae-type">Type</label><select id="ae-type" className="input" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{[...new Set([...APPT_TYPES, a.type])].map((t) => <option key={t}>{t}</option>)}</select></div>
         <div className="field"><label htmlFor="ae-len">Length</label><select id="ae-len" className="input" value={f.durationMin} onChange={(e) => setF({ ...f, durationMin: Number(e.target.value) })}>{[...new Set([15, 30, 45, 60, 90, a.durationMin])].sort((x, y) => x - y).map((m) => <option key={m} value={m}>{m} min</option>)}</select></div>
         {isAdmin && <div className="field"><label htmlFor="ae-agent">Agent</label><select id="ae-agent" className="input" value={f.userId} onChange={(e) => setF({ ...f, userId: e.target.value })}>{people.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}{!people.some((u) => u.id === a.userId) && <option value={a.userId}>{a.agentName}</option>}</select></div>}
+        <label className="field full check"><input type="checkbox" checked={f.remind} onChange={(e) => setF({ ...f, remind: e.target.checked })} /> Text the customer a reminder before the appointment</label>
       </div>
-      <p className="help">The name change is saved on the lead too. A new time gets its own reminder.</p>
+      <p className="help">The name change is saved on the lead too.</p>
     </Modal>
   );
   return (
@@ -180,7 +181,7 @@ function ApptModal({ a, onClose }: { a: Appt; onClose: () => void }) {
       {a.status === 'scheduled' && <button className="btn danger" disabled={set.isPending} onClick={() => set.mutate('noshow')}>Mark no-show</button>}
       {a.status === 'scheduled' && <button className="btn primary" disabled={set.isPending} onClick={() => set.mutate('done')}>Mark done</button>}
     </>}>
-      <div className="kv"><div><span>Lead</span><b>{a.leadName}</b></div><div><span>When</span><b>{fdt(a.startsAt)}</b></div><div><span>Agent</span><b>{a.agentName}</b></div><div><span>Status</span><b>{status}</b></div></div>
+      <div className="kv"><div><span>Lead</span><b>{a.leadName}</b></div><div><span>When</span><b>{fdt(a.startsAt)}</b></div><div><span>Agent</span><b>{a.agentName}</b></div><div><span>Status</span><b>{status}</b></div><div><span>Customer reminder</span><b>{a.remindCustomer === false ? 'Off' : 'Text before'}</b></div></div>
     </Modal>
   );
 }
@@ -190,9 +191,9 @@ export function BookModal({ onClose, leadId }: { onClose: () => void; leadId?: s
   const toast = useToast();
   const tomorrow10 = new Date(); tomorrow10.setDate(tomorrow10.getDate() + 1); tomorrow10.setHours(10, 0, 0, 0);
   // Booking from a lead starts on that lead; otherwise search for one.
-  const [f, setF] = useState({ leadId: leadId ?? '', when: toLocalInput(tomorrow10.toISOString()), type: 'Quote review' });
+  const [f, setF] = useState({ leadId: leadId ?? '', when: toLocalInput(tomorrow10.toISOString()), type: 'Quote review', remind: false });
   const save = useMutation({
-    mutationFn: () => api('/appointments', { method: 'POST', json: { leadId: f.leadId, startsAt: new Date(f.when).toISOString(), type: f.type } }),
+    mutationFn: () => api('/appointments', { method: 'POST', json: { leadId: f.leadId, startsAt: new Date(f.when).toISOString(), type: f.type, remindCustomer: f.remind } }),
     onSuccess: () => { ['appointments', 'lead', 'dashboard', 'notifications'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast('Appointment booked', 'calendar'); onClose(); },
     onError: (e) => toast(e instanceof ApiError ? e.message : 'Could not book', 'alert'),
   });
@@ -202,8 +203,9 @@ export function BookModal({ onClose, leadId }: { onClose: () => void; leadId?: s
         <div className="field full"><label htmlFor="ap-lead">Lead</label><LeadPicker id="ap-lead" value={f.leadId} onChange={(id) => setF({ ...f, leadId: id })} /></div>
         <div className="field"><label htmlFor="ap-when">Date & time</label><input id="ap-when" className="input" type="datetime-local" value={f.when} onChange={(e) => setF({ ...f, when: e.target.value })} /></div>
         <div className="field"><label htmlFor="ap-type">Type</label><select id="ap-type" className="input" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{APPT_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
+        <label className="field full check"><input type="checkbox" checked={f.remind} onChange={(e) => setF({ ...f, remind: e.target.checked })} /> Text the customer a reminder before the appointment (only if they agreed)</label>
       </div>
-      <p className="help">Booking stops any automation the lead is in.</p>
+      <p className="help">Nothing is sent to the customer unless you tick the box. Booking stops any automation the lead is in.</p>
     </Modal>
   );
 }

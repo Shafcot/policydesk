@@ -89,7 +89,7 @@ async function inactiveLeads(agencyId: string) {
   }
 }
 
-async function reminders() {
+export async function reminders() {
   const rows = await db.select({ a: appointments, l: leads }).from(appointments).innerJoin(leads, eq(appointments.leadId, leads.id))
     .where(and(eq(appointments.status, 'scheduled'), isNull(appointments.remindedAt), gt(appointments.startsAt, new Date()), lte(appointments.startsAt, new Date(Date.now() + 24 * 36e5))));
   for (const { a, l } of rows) {
@@ -98,6 +98,7 @@ async function reminders() {
     await db.update(appointments).set({ remindedAt: new Date() }).where(eq(appointments.id, a.id));
     const when = a.startsAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: st.timezone });
     await notify(db, { agencyId: l.agencyId, userId: a.userId, kind: 'call', text: `Upcoming ${a.type.toLowerCase()} with ${l.firstName} ${l.lastName} at ${when}`, leadId: l.id });
+    if (!a.remindCustomer) continue; // booked without the customer reminder
     const agent = await db.query.users.findFirst({ where: eq(users.id, a.userId) });
     await queueMessage(db, { kind: 'lead', id: l.id }, { channel: 'sms', automated: true, body: `Hi ${l.firstName}, a reminder that ${agent?.name ?? 'your agent'} will talk with you at ${when}.` });
   }

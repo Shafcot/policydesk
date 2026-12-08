@@ -121,7 +121,7 @@ export async function recordCall(
     if (input.result === 'call_back') {
       const t = localAt(st.timezone, 1, 10); // tomorrow 10:00 in the agency's time zone
       Object.assign(patch, { followUpAt: t, callbackRequested: true });
-      await tx.insert(appointments).values({ leadId: lead.id, userId: lead.agentId ?? user.id, startsAt: t, durationMin: 15, type: 'Call-back' });
+      await tx.insert(appointments).values({ leadId: lead.id, userId: lead.agentId ?? user.id, startsAt: t, durationMin: 15, type: 'Call-back', remindCustomer: false });
     } else if (!reached) {
       Object.assign(patch, { followUpAt: new Date(now.getTime() + st.retryHours * 3600e3), callbackRequested: false });
     } else if (input.result === 'quoted') {
