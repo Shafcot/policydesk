@@ -42,12 +42,12 @@ integrationsRouter.get('/voice/token', ah<AuthedRequest>(async (req, res) => {
   res.json({ token: voiceToken(req.user.id), identity: req.user.id });
 }));
 
-/** Signed, short-lived link the audio player can load without an auth header. */
+/** Permanent signed link to the recording (no sign-in needed to play it, so it can be shared). */
 integrationsRouter.get('/calls/:id/recording-url', ah<AuthedRequest>(async (req, res) => {
   const call = await db.query.calls.findFirst({ where: eq(calls.id, String(req.params.id)) });
   if (!call?.recordingUrl) throw notFound('No recording for this call');
   await getVisibleLead(req.user, call.leadId); // same visibility rules as the lead
-  res.json({ url: signPath(`/media/recordings/${call.id}`, 3600) });
+  res.json({ url: signPath(`/media/recordings/${call.id}`, 0) });
 }));
 
 integrationsRouter.post('/push/register', ah<AuthedRequest>(async (req, res) => {

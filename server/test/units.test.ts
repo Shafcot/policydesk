@@ -61,3 +61,15 @@ describe('target month', () => {
     expect(targetPeriod({ ...st, targetStartDay: 1 }, new Date('2026-10-05T15:00:00Z')).label).toBe('October 2026');
   });
 });
+
+describe('recording links', () => {
+  it('permanent links (exp=0) verify; tampered or expired ones do not', async () => {
+    const parse = (u: string) => { const q = new URL(u, 'http://x').searchParams; return [q.get('exp')!, q.get('sig')!] as const; };
+    const [e0, s0] = parse(signPath('/media/recordings/abc', 0));
+    expect(e0).toBe('0');
+    expect(verifyPath('/media/recordings/abc', e0, s0)).toBe(true);
+    expect(verifyPath('/media/recordings/other', e0, s0)).toBe(false);
+    const [e1, s1] = parse(signPath('/media/recordings/abc', -10));
+    expect(verifyPath('/media/recordings/abc', e1, s1)).toBe(false);
+  });
+});

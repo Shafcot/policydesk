@@ -1,15 +1,16 @@
-// Short-lived signed links for media the browser loads directly (audio tags can't send auth headers).
+// Signed links for media the browser loads directly (audio tags can't send auth headers).
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { env } from '../config.js';
 
 const sig = (payload: string) => createHmac('sha256', env.JWT_SECRET).update(payload).digest('base64url');
 
+/** ttlSec 0 = a permanent link (exp=0 never expires). */
 export function signPath(path: string, ttlSec = 3600) {
-  const exp = Math.floor(Date.now() / 1000) + ttlSec;
+  const exp = ttlSec === 0 ? 0 : Math.floor(Date.now() / 1000) + ttlSec;
   return `${path}?exp=${exp}&sig=${sig(`${path}:${exp}`)}`;
 }
 export function verifyPath(path: string, exp: string, s: string) {
-  if (!exp || !s || Number(exp) < Date.now() / 1000) return false;
+  if (exp === undefined || exp === '' || !s || (exp !== '0' && Number(exp) < Date.now() / 1000)) return false;
   const a = Buffer.from(sig(`${path}:${exp}`)), b = Buffer.from(s);
   return a.length === b.length && timingSafeEqual(a, b);
 }
