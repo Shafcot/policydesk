@@ -100,7 +100,7 @@ export function Leads() {
           <label className="muted" htmlFor="lf-from" style={{ fontSize: 12.5 }}>From</label><input id="lf-from" className="input" type="datetime-local" value={f.from} onChange={set('from')} />
           <label className="muted" htmlFor="lf-to" style={{ fontSize: 12.5 }}>To</label><input id="lf-to" className="input" type="datetime-local" value={f.to} onChange={set('to')} />
         </div>}
-        <select className="input" value={f.bad} onChange={set('bad')} aria-label="Bad leads"><option value="none">Leads (bad leads hidden)</option><option value="all">Good & bad leads</option><option value="any">Bad leads only</option>{BAD_REASONS.map((r) => <option key={r.k} value={r.k}>Bad: {r.n}</option>)}</select>
+        <select className="input" value={f.bad} onChange={set('bad')} aria-label="Bad leads"><option value="all">All leads</option><option value="none">Good leads</option><option value="any">Bad leads</option></select>
       </div>
       {isAdmin && sel.size > 0 && (
         <div className="bulk"><b>{sel.size} selected</b>
