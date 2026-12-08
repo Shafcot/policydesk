@@ -16,7 +16,9 @@ export const ah = <T extends Request = Request>(fn: (req: T, res: Response, next
 
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
   if (err instanceof ZodError) {
-    return res.status(400).json({ error: 'Some fields are invalid', code: 'validation', issues: err.issues });
+    // A field with a written-for-people message (e.g. 'Enter a full phone number with area code') is shown as is.
+    const friendly = err.issues.find((i) => !/^(String|Number|Invalid|Required|Expected|Array|Too)/.test(i.message))?.message;
+    return res.status(400).json({ error: friendly ?? 'Some fields are invalid', code: 'validation', issues: err.issues });
   }
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, code: err.code });
   console.error(err);

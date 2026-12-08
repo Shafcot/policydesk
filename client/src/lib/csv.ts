@@ -1,6 +1,15 @@
 // CSV helpers for exports and spreadsheet imports.
+/** One CSV cell. Text starting with = + - @ (or a tab/CR) is prefixed with ' so Excel shows it instead of running it as a formula. */
+export function csvCell(v: string | number | null | undefined) {
+  let s = String(v ?? '');
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s) && s !== '-') s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+}
+/** CSV text with a byte-order mark so Excel reads accents and symbols correctly. */
+export const toCsv = (rows: (string | number | null | undefined)[][]) => '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\n');
+
 export function downloadCsv(name: string, rows: (string | number | null | undefined)[][]) {
-  const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+  const csv = toCsv(rows);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
   a.download = name; a.click(); URL.revokeObjectURL(a.href);

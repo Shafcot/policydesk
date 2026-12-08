@@ -11,7 +11,7 @@ import { bookLead, freeSlots } from '../services/booking.js';
 import { emitLead } from '../services/realtime.js';
 import { insertReturning } from '../db/helpers.js';
 import { getSettings } from '../services/rules.js';
-import { createLead } from './leads.js';
+import { createLead, validPhone } from './leads.js';
 import { notes } from '../db/schema.js';
 
 export const publicRouter = Router();
@@ -33,7 +33,7 @@ publicRouter.get('/book/:slug', ah(async (req, res) => {
 publicRouter.post('/book/:slug', ah(async (req, res) => {
   const { u, st } = await agentBySlug(String(req.params.slug));
   const b = z.object({
-    firstName: z.string().min(1).max(80), lastName: z.string().min(1).max(80), phone: z.string().min(7).max(40), email: z.string().email().or(z.literal('')).optional(),
+    firstName: z.string().trim().min(1).max(80), lastName: z.string().trim().min(1).max(80), phone: z.string().trim().max(40).refine(validPhone, 'Enter a 10-digit phone number'), email: z.string().email().or(z.literal('')).optional(),
     line: z.enum(LINES), slot: z.string().datetime(), note: z.string().max(500).optional(),
   }).parse(req.body);
   const slot = new Date(b.slot);
@@ -74,7 +74,7 @@ publicRouter.post('/quote', ah(async (req, res) => {
     email: z.string().trim().email().or(z.literal('')).optional(), line: z.enum(LINES), smsConsent: z.boolean(), website: z.string().max(0).optional(),
   }).parse(req.body);
   if (b.phone.replace(/\D/g, '').length < 10) throw badRequest('Enter a 10-digit phone number');
-  const lead = await createLead(a.id, { firstName: b.firstName, lastName: b.lastName, phone: b.phone, email: b.email ?? '', line: b.line, source: 'Website Form' });
+  const lead = await createLead(a.id, { firstName: b.firstName, lastName: b.lastName, phone: b.phone, email: b.email ?? '', line: b.line, source: 'Website Form', smsConsent: b.smsConsent });
   const when = new Date().toISOString();
   await db.insert(notes).values({ leadId: lead.id, body: b.smsConsent
     ? `Agreed to receive text messages on the Get a quote form (${when}, from ${req.ip ?? 'unknown'}):\n"${SMS_CONSENT.replace('{name}', info.name)}"`

@@ -12,6 +12,7 @@ import { Avatar, colorFor, Empty, Loading, PageHead, Pill, StagePill } from '../
 import { NewLeadModal } from '../components/NewLeadModal';
 import { ImportLeads } from '../components/ImportLeads';
 import { DeleteLeadsModal } from '../components/DeleteLeads';
+import { toCsv } from '../lib/csv';
 
 type Filters = { q: string; stage: string; source: string; agent: string; line: string; type: string; days: string; bad: string; from: string; to: string };
 const PER_PAGE = 100;
@@ -22,7 +23,7 @@ const apiFilters = (f: Filters) => ({ ...f, bad: f.bad === 'all' ? '' : f.bad, d
 function exportCsv(rows: Lead[], team: Map<string, string>) {
   const head = ['Name', 'Company', 'Phone', 'Email', 'Stage', 'Source', 'Line', 'Type', 'Agent', 'Received', 'Last contact', 'Attempts', 'Bad lead'];
   const lines = rows.map((l) => [fullName(l), l.company, l.phone, l.email, STG[l.stage].n, l.source, l.line, l.type, l.agentId ? team.get(l.agentId) : 'Unassigned', fdt(l.createdAt), lastTouch(l)?.slice(0, 10), l.attempts, l.badReason ? BAD[l.badReason].n : '']);
-  const csv = [head, ...lines].map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+  const csv = toCsv([head, ...lines]);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
   a.download = `leads-${new Date().toISOString().slice(0, 10)}.csv`;

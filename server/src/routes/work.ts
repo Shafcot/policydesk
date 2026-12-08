@@ -7,6 +7,7 @@ import { appointments, calls, favorites, leads, messages, notes, templates, user
 import { CARRIERS, lineType } from '../domain.js';
 import { toE164 } from '../integrations/phone.js';
 import { ah, badRequest, forbidden, notFound } from '../lib/http.js';
+import { checkHoursAndLimits } from '../lib/checks.js';
 import { isManager, requireAdmin, type AuthedRequest } from '../middleware/auth.js';
 import { getSettings, notify } from '../services/rules.js';
 import { fire, stopRuns } from '../services/automation.js';
@@ -84,12 +85,17 @@ workRouter.patch('/appointments/:id', ah<AuthedRequest>(async (req, res) => {
 
 /** Agents set their own working hours and days off. */
 workRouter.patch('/users/me/hours', ah<AuthedRequest>(async (req, res) => {
-  const body = z.object({ hoursStart: z.string().regex(/^\d\d:\d\d$/).optional(), hoursEnd: z.string().regex(/^\d\d:\d\d$/).optional(), daysOff: z.array(z.enum(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])).optional() }).parse(req.body);
+  const T = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Enter a time like 08:30');
+  const body = z.object({ hoursStart: T.optional(), hoursEnd: T.optional(), daysOff: z.array(z.enum(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])).optional() }).parse(req.body);
+  checkHoursAndLimits({ hoursStart: body.hoursStart ?? req.user.hoursStart, hoursEnd: body.hoursEnd ?? req.user.hoursEnd });
   const [u] = await updateReturning(db, users, body, eq(users.id, req.user.id));
   res.json({ hoursStart: u.hoursStart, hoursEnd: u.hoursEnd, daysOff: u.daysOff });
 }));
 
 /* ---------- inbox ---------- */
+
+/** max(created_at) can come back as a bare 'YYYY-MM-DD hh:mm:ss' string (MariaDB). Stored times are UTC, so say so. */
+const utcIso = (v: unknown) => (v instanceof Date ? v.toISOString() : typeof v === 'string' && /^\d{4}-\d\d-\d\d \d/.test(v) ? new Date(`${v.replace(' ', 'T')}Z`).toISOString() : v);
 
 workRouter.get('/inbox', ah<AuthedRequest>(async (req, res) => {
   const last = db.select({
@@ -113,7 +119,7 @@ workRouter.get('/inbox', ah<AuthedRequest>(async (req, res) => {
   const byLead = new Map(latest.map((m) => [m.leadId, m]));
   res.json(rows.map((r) => ({
     leadId: r.lead.id, name: `${r.lead.firstName} ${r.lead.lastName}`, stage: r.lead.stage, phone: r.lead.phone, email: r.lead.email, optOut: r.lead.optOut,
-    lastAt: r.lastAt, unread: r.unread, sms: r.sms, email_count: r.email, last: byLead.get(r.lead.id) ?? null,
+    lastAt: utcIso(r.lastAt), unread: r.unread, sms: r.sms, email_count: r.email, last: byLead.get(r.lead.id) ?? null,
   })));
 }));
 
@@ -168,6 +174,7 @@ workRouter.post('/messages/direct', ah<AuthedRequest>(async (req, res) => {
     await db.insert(notes).values({ leadId: lead.id, userId: req.user.id, body: `Added when ${req.user.name} sent ${name || 'them'} a${b.channel === 'sms' ? ' text' : 'n email'}.` });
   }
   if (lead.optOut) throw badRequest('This person opted out. Messages are blocked.');
+  if (b.channel === 'sms' && lead.smsConsent === false) throw badRequest('This person didn’t agree to texts on the quote form. Call or email them instead.');
   if (b.channel === 'email' && !lead.email) [lead] = await updateReturning(db, leads, { email }, eq(leads.id, lead.id));
   const m = await queueMessage(db, { kind: 'lead', id: lead.id }, { channel: b.channel, subject: b.subject, body: b.body, userId: req.user.id });
   if (!m) throw badRequest('This person cannot receive that message');
@@ -180,6 +187,7 @@ workRouter.post('/leads/:id/messages', ah<AuthedRequest>(async (req, res) => {
   const body = z.object({ channel: z.enum(['sms', 'email']), subject: z.string().max(240).optional(), body: z.string().min(1).max(5000) }).parse(req.body);
   if (lead.optOut) throw badRequest('This lead opted out. Messages are blocked.');
   if (body.channel === 'email' && !lead.email) throw badRequest('This lead has no email address');
+  if (body.channel === 'sms' && lead.smsConsent === false) throw badRequest('This person didn’t agree to texts on the quote form. Call or email them instead.');
   const m = await queueMessage(db, { kind: 'lead', id: lead.id }, { channel: body.channel, subject: body.subject, body: body.body, userId: req.user.id });
   if (!m) throw badRequest('This lead cannot receive that message');
   res.status(201).json(m);

@@ -38,7 +38,7 @@ wonRouter.post('/:id/won', ah<AuthedRequest>(async (req, res) => {
   const body = z.object({
     carrier: z.string().min(1).max(80),
     line: z.enum(LINES),
-    premium: z.number().positive(),
+    premium: z.number().positive().max(10_000_000, 'Premium looks too large'),
     policyNumber: z.string().min(1).max(60),
     effectiveDate: z.string().date(),
   }).parse(req.body);

@@ -4,7 +4,7 @@ import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { automationRuns, automations, campaigns, customers, leads, tasks } from '../db/schema.js';
-import { ACTIONS, LOGGABLE_RESULTS, CONDITIONS, STAGES, TRIGGERS } from '../domain.js';
+import { ACTIONS, LINES, LOGGABLE_RESULTS, CONDITIONS, STAGES, TRIGGERS } from '../domain.js';
 import { env } from '../config.js';
 import { ah, badRequest, notFound } from '../lib/http.js';
 import { requireAdmin, type AuthedRequest } from '../middleware/auth.js';
@@ -24,6 +24,9 @@ const StepSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('condition'), condition: z.enum(CONDITIONS) }),
   z.object({ type: z.literal('action'), action: z.enum(ACTIONS), templateId: z.string().uuid().nullable().optional(), stage: z.enum(STAGES).optional(), text: z.string().max(300).optional() }),
 ]);
+/** MM-DD that exists on a calendar (02-29 allowed). */
+const MonthDay = z.string().regex(/^\d\d-\d\d$/).refine((v) => { const [m, d] = v.split('-').map(Number); return m >= 1 && m <= 12 && d >= 1 && d <= [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]; }, 'Enter a real date (MM-DD)');
+
 const AutomationIn = z.object({
   name: z.string().min(1).max(120),
   active: z.boolean(),
@@ -109,7 +112,9 @@ growthRouter.patch('/tasks/:id', ah<AuthedRequest>(async (req, res) => {
 
 /* ---------- campaigns (admin) ---------- */
 
-const Audience = z.object({ stage: z.string().optional(), line: z.string().optional(), type: z.string().optional(), includeCustomers: z.boolean().optional() });
+// '' = no filter. Anything else must be a real stage/line/type, so a typo can't widen the audience to everyone.
+const anyOr = <T extends readonly [string, ...string[]]>(vals: T) => z.enum(vals).or(z.literal('')).optional();
+const Audience = z.object({ stage: anyOr(STAGES), line: anyOr(LINES), type: anyOr(['personal', 'commercial'] as const), includeCustomers: z.boolean().optional() });
 
 growthRouter.get('/campaigns', ah<AuthedRequest>(async (req, res) => {
   const st = await getSettings(req.user.agencyId);
@@ -126,6 +131,7 @@ growthRouter.post('/campaigns/audience', ah<AuthedRequest>(async (req, res) => {
 
 growthRouter.post('/campaigns/broadcast', ah<AuthedRequest>(async (req, res) => {
   const b = z.object({ name: z.string().min(1).max(120), channel: z.enum(['sms', 'email']), subject: z.string().max(240).optional(), body: z.string().min(1).max(5000), audience: Audience, sendAt: z.string().datetime().optional() }).parse(req.body);
+  if (b.channel === 'email' && !b.subject?.trim()) throw badRequest('Add a subject for the email');
   const st = await getSettings(req.user.agencyId);
   const want = b.sendAt ? new Date(b.sendAt) : new Date();
   const when = nextBusinessTime(want, st); // broadcasts only go out during business hours
@@ -138,13 +144,13 @@ growthRouter.post('/campaigns/broadcast', ah<AuthedRequest>(async (req, res) => 
 }));
 
 growthRouter.post('/campaigns/holiday', ah<AuthedRequest>(async (req, res) => {
-  const b = z.object({ name: z.string().min(1).max(120), holidayDate: z.string().regex(/^\d\d-\d\d$/), body: z.string().min(1).max(1000), channel: z.enum(['sms', 'email']).default('sms') }).parse(req.body);
+  const b = z.object({ name: z.string().min(1).max(120), holidayDate: MonthDay, body: z.string().min(1).max(1000), channel: z.enum(['sms', 'email']).default('sms') }).parse(req.body);
   const [c] = await insertReturning(db, campaigns, { ...b, agencyId: req.user.agencyId, kind: 'holiday' });
   res.status(201).json(c);
 }));
 
 growthRouter.patch('/campaigns/:id', ah<AuthedRequest>(async (req, res) => {
-  const b = z.object({ active: z.boolean().optional(), body: z.string().min(1).max(5000).optional(), subject: z.string().max(240).nullable().optional(), name: z.string().min(1).max(120).optional(), holidayDate: z.string().regex(/^\d\d-\d\d$/).optional(), channel: z.enum(['sms', 'email']).optional() }).parse(req.body);
+  const b = z.object({ active: z.boolean().optional(), body: z.string().min(1).max(5000).optional(), subject: z.string().max(240).nullable().optional(), name: z.string().min(1).max(120).optional(), holidayDate: MonthDay.optional(), channel: z.enum(['sms', 'email']).optional() }).parse(req.body);
   const c = await db.query.campaigns.findFirst({ where: and(eq(campaigns.id, String(req.params.id)), eq(campaigns.agencyId, req.user.agencyId)) });
   if (!c) throw notFound('Campaign not found');
   if (c.kind === 'broadcast' && c.sentAt) throw badRequest('This broadcast was already sent');

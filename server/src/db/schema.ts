@@ -115,6 +115,8 @@ export const leads = mysqlTable('leads', {
   callbackRequested: boolean('callback_requested').notNull().default(false),
   quotePremium: money('quote_premium'),
   optOut: boolean('opt_out').notNull().default(false),
+  /** Text consent from the Get a quote form: false = they did not agree, so no texts; null = not asked (older leads, other sources). */
+  smsConsent: boolean('sms_consent'),
   automation: varchar('automation', { length: 120 }),
   /** Live-call lock: set while a user is on a call with this lead. */
   lockedById: uuid('locked_by_id').references(() => users.id, { onDelete: 'set null' }),
