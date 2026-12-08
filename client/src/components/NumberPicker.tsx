@@ -2,10 +2,12 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
+import { useMe } from '../lib/auth';
 
 export type PhoneNumber = { id: string; number: string; label: string | null; userId: string | null; userName: string | null; twilioSid: string | null; provider?: 'twilio' | 'ringcentral' | 'ghl'; callerIdVerified?: boolean; createdAt: string };
 export type NumbersResp = { numbers: PhoneNumber[]; twilio: boolean; ghl?: boolean; defaultCallerId: string | null };
-export const useNumbers = () => useQuery({ queryKey: ['numbers'], queryFn: () => api<NumbersResp>('/admin/numbers') });
+/** Phone numbers are managed by the Super Admin only, so the list is only loaded for them. */
+export const useNumbers = () => { const { isSuperAdmin } = useMe(); return useQuery({ queryKey: ['numbers'], queryFn: () => api<NumbersResp>('/admin/numbers'), enabled: isSuperAdmin }); };
 
 /** +15125550123 → (512) 555-0123 */
 export const prettyNumber = (n: string) => { const m = n.match(/^\+1(\d{3})(\d{3})(\d{4})$/); return m ? `(${m[1]}) ${m[2]}-${m[3]}` : n; };
