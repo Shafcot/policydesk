@@ -1,16 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, qs } from '../lib/api';
 import { useAuth, useMe } from '../lib/auth';
-import { fullName, type Appointment, type Lead } from '../lib/domain';
+import { type Appointment, type Lead } from '../lib/domain';
 import { fdt, ftime, isToday, toLocalInput } from '../lib/format';
 import { bookingLink, usePublicSettings, useTeam } from '../lib/hooks';
 import { useOpenLead } from '../lib/leadLink';
 import { useToast } from '../lib/toast';
 import { Icon } from '../components/Icon';
 import { colorFor, Modal, PageHead, Pill } from '../components/ui';
+import { LeadPicker } from '../components/LeadPicker';
 
 type Appt = Appointment & { leadId: string; leadName: string; line: string; agentName: string };
+const APPT_TYPES = ['Quote review', 'Call-back', 'Policy review', 'Discovery call'];
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const H = 60;
 
@@ -127,17 +129,56 @@ function ApptModal({ a, onClose }: { a: Appt; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const openLead = useOpenLead();
+  const { isAdmin } = useMe();
+  const team = useTeam();
+  const [edit, setEdit] = useState(false);
+  const [lead, setLead] = useState<{ firstName: string; lastName: string } | null>(null);
+  const [f, setF] = useState({ when: toLocalInput(a.startsAt), type: a.type, userId: a.userId, durationMin: a.durationMin });
+  const done = (msg: string) => { ['appointments', 'lead', 'leads', 'dashboard', 'notifications'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast(msg); onClose(); };
+  const fail = (e: unknown) => toast(e instanceof ApiError ? e.message : 'Could not update', 'alert');
   const set = useMutation({
     mutationFn: (status: Appt['status']) => api(`/appointments/${a.id}`, { method: 'PATCH', json: { status } }),
-    onSuccess: (_r, s) => { qc.invalidateQueries({ queryKey: ['appointments'] }); qc.invalidateQueries({ queryKey: ['notifications'] }); toast(s === 'noshow' ? 'No-show logged. Rebooking text queued; agent and admin alerted.' : 'Appointment updated'); onClose(); },
-    onError: (e) => toast(e instanceof ApiError ? e.message : 'Could not update', 'alert'),
+    onSuccess: (_r, s) => done(s === 'noshow' ? 'No-show logged. Rebooking text queued; agent and admin alerted.' : s === 'cancelled' ? 'Appointment cancelled' : 'Appointment updated'),
+    onError: fail,
+  });
+  // Load the lead's name for editing (e.g. a "Caller 2393" from an inbound call).
+  const leadQ = useQuery({ queryKey: ['lead-pick', a.leadId], queryFn: () => api<Lead>(`/leads/${a.leadId}`), enabled: edit });
+  const nm = lead ?? (leadQ.data ? { firstName: leadQ.data.firstName, lastName: leadQ.data.lastName === '-' ? '' : leadQ.data.lastName } : null);
+  const save = useMutation({
+    mutationFn: async () => {
+      if (nm && leadQ.data && (nm.firstName.trim() !== leadQ.data.firstName || (nm.lastName.trim() || '-') !== leadQ.data.lastName)) {
+        await api(`/leads/${a.leadId}`, { method: 'PATCH', json: { firstName: nm.firstName.trim(), lastName: nm.lastName.trim() } });
+      }
+      await api(`/appointments/${a.id}`, { method: 'PATCH', json: { startsAt: new Date(f.when).toISOString(), type: f.type, durationMin: f.durationMin, ...(isAdmin && f.userId !== a.userId ? { userId: f.userId } : {}) } });
+    },
+    onSuccess: () => done('Appointment saved'), onError: fail,
   });
   const status = { scheduled: <Pill color="--info">Upcoming</Pill>, done: <Pill color="--ok">Done</Pill>, noshow: <Pill color="--bad">No-show</Pill>, cancelled: <Pill color="--s9">Cancelled</Pill> }[a.status];
+  const people = (team.data ?? []).filter((u) => !u.invited);
+  if (edit) return (
+    <Modal title={`Edit ${a.type.toLowerCase()}`} onClose={onClose} footer={<>
+      <button className="btn" onClick={() => setEdit(false)}>Back</button>
+      <button className="btn primary" disabled={save.isPending || !f.when || (nm != null && !nm.firstName.trim())} onClick={() => save.mutate()}>Save changes</button>
+    </>}>
+      <div className="form-grid">
+        <div className="field"><label htmlFor="ae-first">First name</label><input id="ae-first" className="input" value={nm?.firstName ?? ''} disabled={!nm} onChange={(e) => setLead({ firstName: e.target.value, lastName: nm?.lastName ?? '' })} /></div>
+        <div className="field"><label htmlFor="ae-last">Last name</label><input id="ae-last" className="input" value={nm?.lastName ?? ''} disabled={!nm} onChange={(e) => setLead({ firstName: nm?.firstName ?? '', lastName: e.target.value })} /></div>
+        <div className="field"><label htmlFor="ae-when">Date & time</label><input id="ae-when" className="input" type="datetime-local" value={f.when} onChange={(e) => setF({ ...f, when: e.target.value })} /></div>
+        <div className="field"><label htmlFor="ae-type">Type</label><select id="ae-type" className="input" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{[...new Set([...APPT_TYPES, a.type])].map((t) => <option key={t}>{t}</option>)}</select></div>
+        <div className="field"><label htmlFor="ae-len">Length</label><select id="ae-len" className="input" value={f.durationMin} onChange={(e) => setF({ ...f, durationMin: Number(e.target.value) })}>{[...new Set([15, 30, 45, 60, 90, a.durationMin])].sort((x, y) => x - y).map((m) => <option key={m} value={m}>{m} min</option>)}</select></div>
+        {isAdmin && <div className="field"><label htmlFor="ae-agent">Agent</label><select id="ae-agent" className="input" value={f.userId} onChange={(e) => setF({ ...f, userId: e.target.value })}>{people.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}{!people.some((u) => u.id === a.userId) && <option value={a.userId}>{a.agentName}</option>}</select></div>}
+      </div>
+      <p className="help">The name change is saved on the lead too. A new time gets its own reminder.</p>
+    </Modal>
+  );
   return (
     <Modal title={a.type} onClose={onClose} footer={<>
       <button className="btn" onClick={() => { onClose(); openLead(a.leadId); }}>Open lead</button>
-      <button className="btn danger" onClick={() => set.mutate('noshow')}>Mark no-show</button>
-      <button className="btn primary" onClick={() => set.mutate('done')}>Mark done</button>
+      <button className="btn" onClick={() => setEdit(true)}><Icon name="edit" className="sm" />Edit</button>
+      {a.status === 'scheduled' && <button className="btn danger" disabled={set.isPending} onClick={() => set.mutate('cancelled')}>Cancel appointment</button>}
+      {a.status !== 'scheduled' && <button className="btn" disabled={set.isPending} onClick={() => set.mutate('scheduled')}>Mark upcoming again</button>}
+      {a.status === 'scheduled' && <button className="btn danger" disabled={set.isPending} onClick={() => set.mutate('noshow')}>Mark no-show</button>}
+      {a.status === 'scheduled' && <button className="btn primary" disabled={set.isPending} onClick={() => set.mutate('done')}>Mark done</button>}
     </>}>
       <div className="kv"><div><span>Lead</span><b>{a.leadName}</b></div><div><span>When</span><b>{fdt(a.startsAt)}</b></div><div><span>Agent</span><b>{a.agentName}</b></div><div><span>Status</span><b>{status}</b></div></div>
     </Modal>
@@ -147,21 +188,20 @@ function ApptModal({ a, onClose }: { a: Appt; onClose: () => void }) {
 export function BookModal({ onClose, leadId }: { onClose: () => void; leadId?: string }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const leads = useQuery({ queryKey: ['leads', 'bookable'], queryFn: () => api<Lead[]>('/leads?limit=500') });
-  const options = useMemo(() => (leads.data ?? []).filter((l) => !['won', 'recycled'].includes(l.stage)), [leads.data]);
   const tomorrow10 = new Date(); tomorrow10.setDate(tomorrow10.getDate() + 1); tomorrow10.setHours(10, 0, 0, 0);
+  // Booking from a lead starts on that lead; otherwise search for one.
   const [f, setF] = useState({ leadId: leadId ?? '', when: toLocalInput(tomorrow10.toISOString()), type: 'Quote review' });
   const save = useMutation({
-    mutationFn: () => api('/appointments', { method: 'POST', json: { leadId: f.leadId || options[0]?.id, startsAt: new Date(f.when).toISOString(), type: f.type } }),
+    mutationFn: () => api('/appointments', { method: 'POST', json: { leadId: f.leadId, startsAt: new Date(f.when).toISOString(), type: f.type } }),
     onSuccess: () => { ['appointments', 'lead', 'dashboard', 'notifications'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast('Appointment booked', 'calendar'); onClose(); },
     onError: (e) => toast(e instanceof ApiError ? e.message : 'Could not book', 'alert'),
   });
   return (
-    <Modal title="New appointment" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={save.isPending || !options.length} onClick={() => save.mutate()}>Book appointment</button></>}>
+    <Modal title="New appointment" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={save.isPending || !f.leadId || !f.when} onClick={() => save.mutate()}>Book appointment</button></>}>
       <div className="form-grid">
-        <div className="field full"><label htmlFor="ap-lead">Lead</label><select id="ap-lead" className="input" value={f.leadId} onChange={(e) => setF({ ...f, leadId: e.target.value })}>{options.map((l) => <option key={l.id} value={l.id}>{fullName(l)} · {l.phone}</option>)}</select></div>
+        <div className="field full"><label htmlFor="ap-lead">Lead</label><LeadPicker id="ap-lead" value={f.leadId} onChange={(id) => setF({ ...f, leadId: id })} /></div>
         <div className="field"><label htmlFor="ap-when">Date & time</label><input id="ap-when" className="input" type="datetime-local" value={f.when} onChange={(e) => setF({ ...f, when: e.target.value })} /></div>
-        <div className="field"><label htmlFor="ap-type">Type</label><select id="ap-type" className="input" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{['Quote review', 'Call-back', 'Policy review', 'Discovery call'].map((t) => <option key={t}>{t}</option>)}</select></div>
+        <div className="field"><label htmlFor="ap-type">Type</label><select id="ap-type" className="input" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{APPT_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
       </div>
       <p className="help">Booking stops any automation the lead is in.</p>
     </Modal>
