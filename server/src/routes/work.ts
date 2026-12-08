@@ -69,12 +69,29 @@ workRouter.post('/appointments', ah<AuthedRequest>(async (req, res) => {
 }));
 
 workRouter.patch('/appointments/:id', ah<AuthedRequest>(async (req, res) => {
-  const { status } = z.object({ status: z.enum(['done', 'noshow', 'cancelled', 'scheduled']) }).parse(req.body);
+  // Status (done / no-show / cancelled) and edits: new time, type, length or agent.
+  const b = z.object({
+    status: z.enum(['done', 'noshow', 'cancelled', 'scheduled']).optional(),
+    startsAt: z.string().datetime().optional(), type: z.string().trim().min(1).max(40).optional(),
+    durationMin: z.number().int().min(5).max(480).optional(), userId: z.string().uuid().optional(),
+  }).parse(req.body);
   const appt = await db.query.appointments.findFirst({ where: eq(appointments.id, String(req.params.id)) });
   if (!appt) throw notFound('Appointment not found');
   const lead = await getVisibleLead(req.user, appt.leadId);
   if (!isManager(req.user) && appt.userId !== req.user.id) throw forbidden();
-  await db.update(appointments).set({ status, updatedAt: new Date() }).where(eq(appointments.id, appt.id));
+  if (b.userId && b.userId !== appt.userId) {
+    const u = await db.query.users.findFirst({ where: and(eq(users.id, b.userId), eq(users.agencyId, req.user.agencyId), eq(users.active, true)) });
+    if (!u) throw badRequest('That teammate wasn’t found');
+  }
+  const moved = b.startsAt && new Date(b.startsAt).getTime() !== appt.startsAt.getTime();
+  const status = b.status;
+  await db.update(appointments).set({
+    ...(status ? { status } : {}), ...(b.type ? { type: b.type } : {}), ...(b.durationMin ? { durationMin: b.durationMin } : {}), ...(b.userId ? { userId: b.userId } : {}),
+    // A new time gets its own reminder.
+    ...(moved ? { startsAt: new Date(b.startsAt!), remindedAt: null } : {}), updatedAt: new Date(),
+  }).where(eq(appointments.id, appt.id));
+  // A call-back's time is also the lead's follow-up time.
+  if ((b.type ?? appt.type) === 'Call-back' && (moved || b.type === 'Call-back') && status !== 'cancelled') await db.update(leads).set({ followUpAt: new Date(b.startsAt ?? appt.startsAt), updatedAt: new Date() }).where(eq(leads.id, lead.id));
   if (status === 'noshow') {
     // SOW 6 missed appointment: the "Missed appointment" automation texts the lead to rebook and alerts agent + admin.
     const started = await fire(db, 'missed_appointment', { agencyId: lead.agencyId, leadId: lead.id });

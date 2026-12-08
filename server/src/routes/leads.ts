@@ -43,7 +43,9 @@ function listWhere(f: z.infer<typeof ListQuery>, user: AuthedRequest['user']) {
     const pattern = `%${f.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     // Case-insensitive through MySQL's default collation.
     where.push(or(like(leads.firstName, pattern), like(leads.lastName, pattern), like(leads.phone, pattern), like(leads.email, pattern), like(leads.company, pattern),
-      sql`concat(${leads.firstName}, ' ', ${leads.lastName}) like ${pattern}`)!);
+      sql`concat(${leads.firstName}, ' ', ${leads.lastName}) like ${pattern}`,
+      // Phone typed any way ("651 347", "(651) 347-3213", "6513473213") matches however the number is stored.
+      ...(/^[\d\s()+.\-]+$/.test(f.q.trim()) && f.q.replace(/\D/g, '').length >= 3 ? [sql`regexp_replace(${leads.phone}, '[^0-9]', '') like ${`%${f.q.replace(/\D/g, '')}%`}`] : []))!);
   }
   if (f.stage) where.push(eq(leads.stage, f.stage));
   if (f.source) where.push(eq(leads.source, f.source));
