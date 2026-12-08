@@ -64,6 +64,7 @@ export async function runMigrations() {
  */
 const EXTRA_COLUMNS: [table: string, column: string, ddl: string][] = [
   ['live_calls', 'ring_legs', 'json'],
+  ['leads', 'sms_consent', 'tinyint(1) NULL'],
 ];
 async function ensureColumns() {
   for (const [table, column, ddl] of EXTRA_COLUMNS) {

@@ -27,7 +27,7 @@ bookRouter.get('/customers', ah<AuthedRequest>(async (req, res) => {
   const { q } = z.object({ q: z.string().optional() }).parse(req.query);
   const where = [custScope(req)];
   // MySQL's default collation is case-insensitive, so LIKE matches regardless of case.
-  if (q) where.push(or(like(customers.name, `%${q}%`), like(customers.phone, `%${q}%`), like(customers.company, `%${q}%`))!);
+  if (q) { const pat = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`; where.push(or(like(customers.name, pat), like(customers.phone, pat), like(customers.company, pat))!); }
   const rows = await db.select({
     c: customers, agentName: users.name,
     policyCount: sql<number>`(select count(*) from policies p where p.customer_id = ${customers.id})`,
@@ -54,7 +54,7 @@ bookRouter.get('/customers/:id', ah<AuthedRequest>(async (req, res) => {
   res.json({ ...c, agentName: agent?.name ?? null, history });
 }));
 
-const PolicyIn = z.object({ carrier: z.string().min(1), line: z.enum(LINES), premium: z.number().positive(), policyNumber: z.string().min(1), effectiveDate: z.string().date() });
+const PolicyIn = z.object({ carrier: z.string().min(1), line: z.enum(LINES), premium: z.number().positive().max(10_000_000, 'Premium looks too large'), policyNumber: z.string().min(1), effectiveDate: z.string().date() });
 
 bookRouter.post('/customers/:id/policies', ah<AuthedRequest>(async (req, res) => {
   const c = await db.query.customers.findFirst({ where: and(eq(customers.id, String(req.params.id)), custScope(req)) });
@@ -72,7 +72,7 @@ bookRouter.post('/customers/:id/policies', ah<AuthedRequest>(async (req, res) =>
 /** Edits a policy. Carrier, line and premium changes also update its sale in the ledger. */
 bookRouter.patch('/policies/:id', ah<AuthedRequest>(async (req, res) => {
   const b = z.object({
-    carrier: z.string().min(1).max(80).optional(), line: z.enum(LINES).optional(), premium: z.number().positive().optional(),
+    carrier: z.string().min(1).max(80).optional(), line: z.enum(LINES).optional(), premium: z.number().positive().max(10_000_000, 'Premium looks too large').optional(),
     policyNumber: z.string().min(1).max(60).optional(), effectiveDate: z.string().date().optional(), renewalDate: z.string().date().optional(),
     status: z.enum(['active', 'cancelled', 'lapsed']).optional(),
   }).parse(req.body);
@@ -108,21 +108,38 @@ bookRouter.get('/policies', ah<AuthedRequest>(async (req, res) => {
 bookRouter.post('/customers/import', ah<AuthedRequest>(async (req, res) => {
   const Row = z.object({
     name: z.string().min(1), phone: z.string().optional(), email: z.string().optional(), type: z.string().optional(),
-    carrier: z.string().optional(), line: z.string().optional(), premium: z.coerce.number().optional(),
+    carrier: z.string().optional(), line: z.string().optional(), premium: z.coerce.number().min(0).max(10_000_000).optional(),
     effective_date: z.string().optional(), policy_number: z.string().optional(), agent_email: z.string().optional(),
   });
   const { rows } = z.object({ rows: z.array(Row).min(1).max(5000) }).parse(req.body);
   const team = await db.query.users.findMany({ where: eq(users.agencyId, req.user.agencyId) });
   let imported = 0; const skipped: { row: number; reason: string }[] = [];
+  const digits10 = (v?: string | null) => (v ?? '').replace(/\D/g, '').slice(-10);
+  const known = (await db.select({ id: customers.id, agentId: customers.agentId, name: customers.name, phone: customers.phone, email: customers.email }).from(customers).where(eq(customers.agencyId, req.user.agencyId)))
+    .map((k) => ({ id: k.id, agentId: k.agentId, name: k.name.trim().toLowerCase(), d10: digits10(k.phone), email: (k.email ?? '').trim().toLowerCase() }));
   await db.transaction(async (tx) => {
     for (const [i, r] of rows.entries()) {
       const line = LINES.find((l) => l.toLowerCase() === (r.line ?? '').toLowerCase());
       const agent = team.find((u) => u.email.toLowerCase() === (r.agent_email ?? '').toLowerCase());
-      const [c] = await insertReturning(tx, customers, {
-        agencyId: req.user.agencyId, agentId: agent?.id ?? null, name: r.name.trim(), phone: r.phone || null, email: r.email || null,
-        type: r.type?.toLowerCase() === 'commercial' || (line && lineType(line) === 'commercial') ? 'commercial' : 'personal', source: 'Spreadsheet import', imported: true,
-      });
-      imported++;
+      // Same person already in the book (same name and same phone or email, e.g. the file was imported twice):
+      // reuse them instead of creating a duplicate, and don't add a policy number they already have.
+      const name = r.name.trim(), d10 = digits10(r.phone), em = (r.email ?? '').trim().toLowerCase();
+      const same = known.find((k) => k.name === name.toLowerCase() && ((d10.length === 10 && k.d10 === d10) || (!!em && k.email === em)));
+      let c: { id: string; agentId: string | null };
+      if (same) c = { id: same.id, agentId: same.agentId };
+      else {
+        [c] = await insertReturning(tx, customers, {
+          agencyId: req.user.agencyId, agentId: agent?.id ?? null, name, phone: r.phone || null, email: r.email || null,
+          type: r.type?.toLowerCase() === 'commercial' || (line && lineType(line) === 'commercial') ? 'commercial' : 'personal', source: 'Spreadsheet import', imported: true,
+        });
+        known.push({ id: c.id, agentId: c.agentId, name: name.toLowerCase(), d10, email: em });
+        imported++;
+      }
+      if (same && r.policy_number && (await tx.select({ id: policies.id }).from(policies).where(and(eq(policies.customerId, c.id), eq(policies.policyNumber, r.policy_number))).limit(1)).length) {
+        skipped.push({ row: i + 2, reason: 'Already imported (same customer and policy number)' });
+        continue;
+      }
+      if (same && !(line && r.premium && r.premium > 0)) { skipped.push({ row: i + 2, reason: 'Already a customer' }); continue; }
       if (line && r.premium && r.premium > 0) {
         const eff = r.effective_date && !Number.isNaN(Date.parse(r.effective_date)) ? new Date(r.effective_date) : new Date();
         const ren = new Date(eff); ren.setFullYear(ren.getFullYear() + 1);

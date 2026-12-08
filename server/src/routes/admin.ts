@@ -9,6 +9,7 @@ import { BAD_REASONS, DEFAULT_SETTINGS, LINES } from '../domain.js';
 import { toE164 } from '../integrations/phone.js';
 import { env } from '../config.js';
 import { ah, badRequest, forbidden, notFound } from '../lib/http.js';
+import { checkHoursAndLimits } from '../lib/checks.js';
 import { requireAdmin, type AuthedRequest } from '../middleware/auth.js';
 import { getSettings, notify } from '../services/rules.js';
 import { issueReset, publicUser } from './auth.js';
@@ -19,7 +20,7 @@ import { sendTeamEmail } from '../services/mailer.js';
 
 export const adminRouter = Router();
 
-const Hours = z.string().regex(/^\d\d:\d\d$/);
+const Hours = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Enter a time like 08:30');
 const Days = z.array(z.enum(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']));
 
 /** Creates the user with an invite token. Emailing the link is wired in Milestone 3 (SendGrid); until then the admin copies it. */
@@ -29,6 +30,7 @@ adminRouter.post('/users/invite', requireAdmin, ah<AuthedRequest>(async (req, re
     lines: z.array(z.enum(LINES)).default([]), hoursStart: Hours.default('08:00'), hoursEnd: Hours.default('17:00'),
     minCallsPerDay: z.number().int().min(0).default(50), maxCallsPerDay: z.number().int().min(0).default(100),
   }).parse(req.body);
+  checkHoursAndLimits(b);
   const email = b.email.toLowerCase().trim();
   const existing = await db.query.users.findFirst({ where: eq(users.email, email) });
   // A removed user is only switched off (their history is kept), so inviting the same email brings that user back
@@ -58,6 +60,9 @@ adminRouter.patch('/users/:id', ah<AuthedRequest>(async (req, res) => {
     const taken = await db.query.users.findFirst({ where: eq(users.email, b.email) });
     if (taken && taken.id !== id) throw badRequest('Another user already signs in with that email');
   }
+  const before = await db.query.users.findFirst({ where: and(eq(users.id, id), eq(users.agencyId, req.user.agencyId)) });
+  if (!before) throw notFound('User not found');
+  if (b.hoursStart !== undefined || b.hoursEnd !== undefined || b.minCallsPerDay !== undefined || b.maxCallsPerDay !== undefined) checkHoursAndLimits({ ...before, ...b });
   const [u] = await updateReturning(db, users, b, and(eq(users.id, id), eq(users.agencyId, req.user.agencyId)));
   if (!u) throw notFound('User not found');
   res.json(publicUser(u));
@@ -141,6 +146,8 @@ const SettingsPatch = z.object({
 adminRouter.patch('/settings', ah<AuthedRequest>(async (req, res) => {
   const b = z.object({ settings: SettingsPatch.optional(), agency: z.object({ name: z.string().min(1).max(160), brandName: z.string().min(1).max(80), brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable() }).partial().optional() }).parse(req.body);
   const current = await getSettings(req.user.agencyId);
+  const open = b.settings?.businessOpen ?? current.businessOpen, close = b.settings?.businessClose ?? current.businessClose;
+  if (b.settings && (b.settings.businessOpen || b.settings.businessClose) && open >= close) throw badRequest('Business hours must close after they open');
   await db.update(agencies).set({ ...(b.agency ?? {}), ...(b.settings ? { settings: { ...DEFAULT_SETTINGS, ...current, ...b.settings } } : {}) }).where(eq(agencies.id, req.user.agencyId));
   res.json({ settings: await getSettings(req.user.agencyId) });
 }));

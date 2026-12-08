@@ -22,6 +22,8 @@ export async function receiveReply(leadId: string, channel: 'sms' | 'email', bod
       await notify(tx, { agencyId: lead.agencyId, userId: lead.agentId, kind: 'warn', text: `${name} replied ${body.trim().toUpperCase()} and was removed from all messages`, leadId });
     } else {
       await stopRuns(tx, leadId, 'reply');
+      // They texted us, so replying by text is fine from now on.
+      if (channel === 'sms' && lead.smsConsent === false) await tx.update(leads).set({ smsConsent: true, updatedAt: new Date() }).where(eq(leads.id, leadId));
       await notify(tx, { agencyId: lead.agencyId, userId: lead.agentId, kind: 'reply', text: `${name} replied by ${channel === 'sms' ? 'SMS' : 'email'}`, leadId });
       if (!lead.agentId) await notify(tx, { agencyId: lead.agencyId, userId: null, kind: 'reply', text: `${name} replied by ${channel === 'sms' ? 'SMS' : 'email'}`, leadId });
     }

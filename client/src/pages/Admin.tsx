@@ -193,7 +193,7 @@ export function SettingsPage() {
 
   return (
     <>
-      <PageHead title="Settings" sub="Agency-wide configuration. Only the Super Admin can change these." />
+      <PageHead title="Settings" sub="Agency-wide configuration. Changes apply to the whole team." />
       <div className="settings">
         <nav className="panel set-nav">{TABS.filter(([k]) => isSuperAdmin || !SUPER_TABS.includes(k)).map(([k, n]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{n}</button>)}</nav>
         <section className="panel"><div className="panel-b set-sec" style={{ paddingTop: 18 }}>

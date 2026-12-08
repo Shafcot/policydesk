@@ -37,13 +37,13 @@ export async function contactFor(x: Exec, r: Recipient) {
   if (r.kind === 'lead') {
     const l = await x.query.leads.findFirst({ where: eq(leads.id, r.id) });
     if (!l) return null;
-    return { agencyId: l.agencyId, agentId: l.agentId, first: l.firstName, name: `${l.firstName} ${l.lastName}`, line: l.line, phone: l.phone, email: l.email, optOut: l.optOut };
+    return { agencyId: l.agencyId, agentId: l.agentId, first: l.firstName, name: `${l.firstName} ${l.lastName}`, line: l.line, phone: l.phone, email: l.email, optOut: l.optOut, noTexts: l.smsConsent === false };
   }
   const c = await x.query.customers.findFirst({ where: eq(customers.id, r.id) });
   if (!c) return null;
   // A customer who came from a lead shares that lead's opt-out.
   const lead = c.leadId ? await x.query.leads.findFirst({ where: eq(leads.id, c.leadId) }) : null;
-  return { agencyId: c.agencyId, agentId: c.agentId, first: c.name.split(' ')[0], name: c.name, line: 'insurance', phone: c.phone, email: c.email, optOut: lead?.optOut ?? false };
+  return { agencyId: c.agencyId, agentId: c.agentId, first: c.name.split(' ')[0], name: c.name, line: 'insurance', phone: c.phone, email: c.email, optOut: lead?.optOut ?? false, noTexts: lead?.smsConsent === false };
 }
 
 export async function varsFor(x: Exec, contact: NonNullable<Awaited<ReturnType<typeof contactFor>>>): Promise<TemplateVars> {
@@ -61,12 +61,14 @@ export async function varsFor(x: Exec, contact: NonNullable<Awaited<ReturnType<t
 
 /**
  * Queues a message. Returns null (and sends nothing) when the contact opted out or has no address for the channel.
- * Opt-out is checked here so no code path can message someone who replied STOP.
+ * Opt-out and missing text consent are checked here so no code path can text someone who replied STOP or didn't agree to texts.
  */
 export async function queueMessage(x: Exec, r: Recipient, msg: { channel: 'sms' | 'email'; body: string; subject?: string | null; automated?: boolean; userId?: string | null }) {
   const c = await contactFor(x, r);
   if (!c || c.optOut) return null;
   if (msg.channel === 'sms' && !c.phone) return null;
+  // Didn't agree to texts on the Get a quote form: no texts of any kind (automated or typed) until they text in.
+  if (msg.channel === 'sms' && c.noTexts) return null;
   if (msg.channel === 'email' && !c.email) return null;
   const [m] = await insertReturning(x, messages, {
     leadId: r.kind === 'lead' ? r.id : null, customerId: r.kind === 'customer' ? r.id : null, userId: msg.userId ?? null,

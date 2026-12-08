@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { and, lt, asc, desc, eq, gte, inArray, isNotNull, isNull, like, or, sql, type SQL } from 'drizzle-orm';
+import { and, lt, lte, asc, desc, eq, gte, inArray, isNotNull, isNull, like, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { appointments, calls, customers, leads, liveCalls, messages, notes, policies, users } from '../db/schema.js';
@@ -40,7 +40,7 @@ const ListQuery = z.object({
 function listWhere(f: z.infer<typeof ListQuery>, user: AuthedRequest['user']) {
   const where: SQL[] = [viewScope(user)];
   if (f.q) {
-    const pattern = `%${f.q.trim()}%`;
+    const pattern = `%${f.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     // Case-insensitive through MySQL's default collation.
     where.push(or(like(leads.firstName, pattern), like(leads.lastName, pattern), like(leads.phone, pattern), like(leads.email, pattern), like(leads.company, pattern),
       sql`concat(${leads.firstName}, ' ', ${leads.lastName}) like ${pattern}`)!);
@@ -81,10 +81,13 @@ leadsRouter.get('/', ah<AuthedRequest>(async (req, res) => {
   res.json(rows.map((r) => ({ ...r, flags: [...(!r.phone ? ['missing_phone'] : []), ...(!r.email ? ['missing_email'] : []), ...(r.phone && dup.has(r.phone) ? ['duplicate'] : [])] })));
 }));
 
+/** A real phone number: only phone characters, at least 10 digits. */
+export const validPhone = (v: string) => /^[\d\s()+.\-]+$/.test(v) && v.replace(/\D/g, '').length >= 10;
+
 const NewLead = z.object({
-  firstName: z.string().min(1).max(80),
-  lastName: z.string().min(1).max(80),
-  phone: z.string().min(7).max(40),
+  firstName: z.string().trim().min(1, 'Enter a first name').max(80),
+  lastName: z.string().trim().min(1, 'Enter a last name').max(80),
+  phone: z.string().trim().max(40).refine(validPhone, 'Enter a full phone number with area code'),
   email: z.string().email().optional().or(z.literal('')),
   company: z.string().max(160).optional(),
   line: z.enum(LINES),
@@ -108,12 +111,12 @@ leadsRouter.post('/', ah<AuthedRequest>(async (req, res) => {
   res.status(201).json(lead);
 }));
 
-export async function createLead(agencyId: string, body: z.infer<typeof NewLead>, owner?: { id: string; name: string }) {
+export async function createLead(agencyId: string, body: z.infer<typeof NewLead> & { smsConsent?: boolean }, owner?: { id: string; name: string }) {
   const agent = owner ?? await pickAgent({ agencyId, line: body.line });
   const [lead] = await insertReturning(db, leads, {
     agencyId, firstName: body.firstName, lastName: body.lastName, phone: body.phone, email: body.email || null,
     company: body.company || null, line: body.line, type: lineType(body.line), source: body.source,
-    agentId: agent?.id ?? null, automation: 'New-lead drip',
+    agentId: agent?.id ?? null, automation: 'New-lead drip', ...(body.smsConsent !== undefined ? { smsConsent: body.smsConsent } : {}),
   });
   await db.insert(notes).values({ leadId: lead.id, body: `Lead received from ${body.source}. Requested ${body.line} quote.` });
   const name = `${lead.firstName} ${lead.lastName}`;
@@ -221,6 +224,10 @@ leadsRouter.post('/delete', requireAdmin, ah<AuthedRequest>(async (req, res) => 
 leadsRouter.post('/bulk', ah<AuthedRequest>(async (req, res) => {
   const body = z.object({ ids: z.array(z.string().uuid()).min(1).max(500), agentId: z.string().uuid().optional(), stage: z.enum(STAGES).optional(), badReason: z.enum(BAD_REASONS).nullable().optional() }).parse(req.body);
   if (body.stage === 'won') throw badRequest('Won leads need a policy; mark them won one at a time');
+  if (body.agentId) {
+    const a = await db.query.users.findFirst({ where: and(eq(users.id, body.agentId), eq(users.agencyId, req.user.agencyId), eq(users.active, true)) });
+    if (!a) throw badRequest('That teammate wasn’t found');
+  }
   const rows = await db.query.leads.findMany({ where: and(inArray(leads.id, body.ids), eq(leads.agencyId, req.user.agencyId)) });
   await db.transaction(async (tx) => {
     if (body.agentId) {
@@ -285,7 +292,15 @@ leadsRouter.get('/queue/mine', ah<AuthedRequest>(async (req, res) => {
   // Everyone dials the whole agency's leads (old ones included). `?mine=1` limits it to the user's own.
   const mine = req.query.mine === '1' || req.query.mine === 'true';
   const me = req.user.id, recent = Date.now() - 15 * 60e3;
-  const rows = (await db.select().from(leads).where(and(viewScope(req.user), ...(mine ? [eq(leads.agentId, req.user.id)] : []), isNull(leads.badReason), sql`${leads.phone} <> ''`, inArray(leads.stage, ['new', 'attempted', 'followup', 'ready', 'quoted', 'requote']))))
+  // The database narrows it to leads that can be in a bucket (the same rules as below), so big books stay fast.
+  const retryBefore = new Date(now - st.retryHours * 3600e3);
+  const rows = (await db.select().from(leads).where(and(viewScope(req.user), ...(mine ? [eq(leads.agentId, req.user.id)] : []), isNull(leads.badReason), sql`${leads.phone} <> ''`,
+    or(isNull(leads.lockedById), eq(leads.lockedById, me)), or(isNull(leads.lastAttemptAt), lt(leads.lastAttemptAt, new Date(recent))),
+    or(
+      and(eq(leads.stage, 'new'), lt(leads.attempts, st.attemptsDay1)),
+      and(inArray(leads.stage, ['followup', 'ready', 'quoted', 'requote']), isNotNull(leads.followUpAt), lte(leads.followUpAt, eod)),
+      and(eq(leads.stage, 'attempted'), lt(leads.attempts, st.maxAttempts), or(isNull(leads.lastAttemptAt), lt(leads.lastAttemptAt, retryBefore))),
+    ))))
     // Skip leads someone is on a call with, or that anyone (the user included) called in the last 15 minutes,
     // so nobody rings the same person twice in a row.
     .filter((l) => (!l.lockedById || l.lockedById === me) && (!l.lastAttemptAt || +l.lastAttemptAt < recent));
