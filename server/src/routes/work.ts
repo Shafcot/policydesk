@@ -58,10 +58,10 @@ workRouter.get('/appointments', ah<AuthedRequest>(async (req, res) => {
 }));
 
 workRouter.post('/appointments', ah<AuthedRequest>(async (req, res) => {
-  const body = z.object({ leadId: z.string().uuid(), startsAt: z.string().datetime(), type: z.string().min(1).max(40), durationMin: z.number().int().min(5).max(480).default(30) }).parse(req.body);
+  const body = z.object({ leadId: z.string().uuid(), startsAt: z.string().datetime(), type: z.string().min(1).max(40), durationMin: z.number().int().min(5).max(480).default(30), remindCustomer: z.boolean().default(false) }).parse(req.body);
   const lead = await getVisibleLead(req.user, body.leadId);
   const userId = lead.agentId ?? req.user.id;
-  const [a] = await insertReturning(db, appointments, { leadId: lead.id, userId, startsAt: new Date(body.startsAt), type: body.type, durationMin: body.durationMin });
+  const [a] = await insertReturning(db, appointments, { leadId: lead.id, userId, startsAt: new Date(body.startsAt), type: body.type, durationMin: body.durationMin, remindCustomer: body.remindCustomer });
   if (body.type === 'Call-back') await db.update(leads).set({ callbackRequested: true, followUpAt: new Date(body.startsAt), updatedAt: new Date() }).where(eq(leads.id, lead.id));
   await stopRuns(db, lead.id, 'booking'); // booking stops automations set to stop on booking (SOW 4)
   await notify(db, { agencyId: lead.agencyId, userId, kind: 'book', text: `Appointment booked: ${lead.firstName} ${lead.lastName} · ${body.type}`, leadId: lead.id });
@@ -73,7 +73,7 @@ workRouter.patch('/appointments/:id', ah<AuthedRequest>(async (req, res) => {
   const b = z.object({
     status: z.enum(['done', 'noshow', 'cancelled', 'scheduled']).optional(),
     startsAt: z.string().datetime().optional(), type: z.string().trim().min(1).max(40).optional(),
-    durationMin: z.number().int().min(5).max(480).optional(), userId: z.string().uuid().optional(),
+    durationMin: z.number().int().min(5).max(480).optional(), userId: z.string().uuid().optional(), remindCustomer: z.boolean().optional(),
   }).parse(req.body);
   const appt = await db.query.appointments.findFirst({ where: eq(appointments.id, String(req.params.id)) });
   if (!appt) throw notFound('Appointment not found');
@@ -86,7 +86,7 @@ workRouter.patch('/appointments/:id', ah<AuthedRequest>(async (req, res) => {
   const moved = b.startsAt && new Date(b.startsAt).getTime() !== appt.startsAt.getTime();
   const status = b.status;
   await db.update(appointments).set({
-    ...(status ? { status } : {}), ...(b.type ? { type: b.type } : {}), ...(b.durationMin ? { durationMin: b.durationMin } : {}), ...(b.userId ? { userId: b.userId } : {}),
+    ...(status ? { status } : {}), ...(b.type ? { type: b.type } : {}), ...(b.durationMin ? { durationMin: b.durationMin } : {}), ...(b.userId ? { userId: b.userId } : {}), ...(b.remindCustomer !== undefined ? { remindCustomer: b.remindCustomer } : {}),
     // A new time gets its own reminder.
     ...(moved ? { startsAt: new Date(b.startsAt!), remindedAt: null } : {}), updatedAt: new Date(),
   }).where(eq(appointments.id, appt.id));
