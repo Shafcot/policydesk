@@ -16,7 +16,7 @@ import { toCsv } from '../lib/csv';
 
 type Filters = { q: string; stage: string; source: string; agent: string; line: string; type: string; days: string; bad: string; from: string; to: string };
 const PER_PAGE = 100;
-const EMPTY: Filters = { q: '', stage: '', source: '', agent: '', line: '', type: '', days: '', bad: 'none', from: '', to: '' };
+const EMPTY: Filters = { q: '', stage: '', source: '', agent: '', line: '', type: '', days: '', bad: 'all', from: '', to: '' };
 /** Date filter as sent to the server: the custom range's local date-times become exact instants. */
 const apiFilters = (f: Filters) => ({ ...f, bad: f.bad === 'all' ? '' : f.bad, days: f.days === 'custom' ? '' : f.days, from: f.days === 'custom' && f.from ? new Date(f.from).toISOString() : '', to: f.days === 'custom' && f.to ? new Date(f.to).toISOString() : '' });
 
@@ -35,7 +35,7 @@ export function Leads() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') === 'intake' ? 'intake' : 'all';
   // ?bad=<reason> opens the list already filtered (links from the Bad leads report).
-  const [f, setF] = useState<Filters>(() => ({ ...EMPTY, bad: params.get('bad') ?? 'none', source: params.get('source') ?? '' }));
+  const [f, setF] = useState<Filters>(() => ({ ...EMPTY, bad: params.get('bad') ?? 'all', source: params.get('source') ?? '' }));
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [page, setPage] = useState(1);
   const [newLead, setNewLead] = useState(false);
