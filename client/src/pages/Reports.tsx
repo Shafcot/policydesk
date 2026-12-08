@@ -32,6 +32,9 @@ function HBars({ rows, onClick }: { rows: { name: string; value: number; color?:
   );
 }
 
+/** A target month is named for the month it ends in: "Nov 20 – Dec 19" is December. */
+const endMonth = (label: string) => { const m = label.split(' – ')[1]?.split(' ')[0] ?? ''; const full: Record<string, string> = { Jan: 'January', Feb: 'February', Mar: 'March', Apr: 'April', May: 'May', Jun: 'June', Jul: 'July', Aug: 'August', Sep: 'September', Oct: 'October', Nov: 'November', Dec: 'December' }; return full[m] ?? m; };
+
 export function Reports() {
   const { isAdmin } = useMe();
   const [months, setMonths] = useState(6);
@@ -57,9 +60,9 @@ export function Reports() {
       <div className="grid g2">
         {isAdmin && <section className="panel"><div className="panel-h"><h2>Leaderboard · sales by agent</h2>{csv('leaderboard', [['Agent', 'Premium', 'Policies'], ...data.agents.map((a) => [a.name, a.premium, a.sold])])}</div>
           <div className="panel-b"><HBars rows={[...data.agents].sort((a, b) => b.premium - a.premium).map((a) => ({ name: a.name, value: a.premium, color: colorFor(a.id), id: a.id }))} onClick={setDrill} /></div></section>}
-        <section className="panel"><div className="panel-h"><h2>Production by month</h2><small className="muted" style={{ marginLeft: 8 }}>{data.production.at(-1)?.label.includes('–') ? `Target months · this one: ${data.production.at(-1)?.label}` : ''}</small>{csv('production', [['Target month', 'Premium'], ...data.production.map((p) => [p.label, p.premium])])}</div><div className="panel-b">
+        <section className="panel"><div className="panel-h"><h2>Production by month</h2><small className="muted" style={{ marginLeft: 8 }}>{data.production.at(-1)?.label.includes('–') ? `This month: ${endMonth(data.production.at(-1)!.label)} (${data.production.at(-1)?.label})` : ''}</small>{csv('production', [['Month', 'Dates', 'Premium'], ...data.production.map((p) => [p.label.includes('–') ? endMonth(p.label) : monthLabel(p.month), p.label, p.premium])])}</div><div className="panel-b">
           <div className="colchart">{data.production.map((p, i) => <div className="c" key={p.month}><span>{kmoney(p.premium)}</span><i className={i === data.production.length - 1 ? 'cur' : ''} style={{ height: `${pct(p.premium, pmax)}%` }} /></div>)}</div>
-          <div className="colchart-x">{data.production.map((p) => <span key={p.month} title={p.label}>{p.label.includes('–') ? <>{p.label.split(' – ')[0]}<br />– {p.label.split(' – ')[1]}</> : monthLabel(p.month)}</span>)}</div></div></section>
+          <div className="colchart-x">{data.production.map((p) => <span key={p.month} title={p.label}>{p.label.includes('–') ? <><b>{endMonth(p.label)}</b><br /><small className="muted">{p.label}</small></> : monthLabel(p.month)}</span>)}</div></div></section>
         <section className="panel"><div className="panel-h"><h2>Sales by lead source</h2>{csv('source', [['Source', 'Premium', 'Policies'], ...data.bySource.map((r) => [r.name, r.premium, r.sold])])}</div><div className="panel-b"><HBars rows={data.bySource.map((r) => ({ name: r.name, value: r.premium }))} /></div></section>
         <section className="panel"><div className="panel-h"><h2>Sales by carrier</h2>{csv('carrier', [['Carrier', 'Premium', 'Policies'], ...data.byCarrier.map((r) => [r.name, r.premium, r.sold])])}</div><div className="panel-b"><HBars rows={data.byCarrier.map((r) => ({ name: r.name, value: r.premium, color: '--s4' }))} /></div></section>
       </div>
