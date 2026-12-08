@@ -93,8 +93,9 @@ export function PhoneMenuSettings({ s, set }: Props<'phoneMenu' | 'missedCallTex
       <p className="help">Callers to the main number hear a menu (“Press 1 for …”) and ring the first available person you pick for that option. Anyone on a call or offline is skipped. If nobody is free, the caller leaves a voicemail for that person. Outside business hours callers hear the after-hours message and leave a voicemail.</p>
       <label className="check"><input type="checkbox" checked={m.enabled} onChange={(e) => put({ enabled: e.target.checked })} />Use a phone menu on the main number</label>
       <div className="field"><label htmlFor="pm-num">Main agency number</label>
-        <select id="pm-num" className="input" value={m.mainNumber} onChange={(e) => put({ mainNumber: e.target.value })}>
+        <select id="pm-num" className="input" value={m.mainNumber} disabled={!nums.data} onChange={(e) => put({ mainNumber: e.target.value })}>
           <option value="">Pick a number…</option>
+          {m.mainNumber && !nums.data?.numbers.some((n) => n.number === m.mainNumber) && <option value={m.mainNumber}>{prettyNumber(m.mainNumber)}</option>}
           {(nums.data?.numbers ?? []).map((n) => <option key={n.id} value={n.number}>{prettyNumber(n.number)}{n.label ? ` · ${n.label}` : ''}{n.userName ? ` (assigned to ${n.userName})` : ''}</option>)}
         </select>
         <small className="help">Add or buy numbers on the Phone numbers page. Best practice: a number not assigned to one agent.</small></div>

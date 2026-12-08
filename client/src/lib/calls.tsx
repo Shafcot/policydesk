@@ -151,6 +151,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       .then(() => ['queue', 'leads', 'lead', 'dashboard'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))).catch(() => undefined);
   };
   const queue = (queueQ.data ?? []).filter((x) => x.lead.id !== active?.lead?.id && !((recentRef.current.get(x.lead.id) ?? 0) > Date.now() - 15 * 60e3));
+  const queueRef = useRef(queue); queueRef.current = queue;
 
   const setStatus = useCallback(async (status: 'available' | 'oncall') => {
     if (!user || user.status === status || (status === 'available' && user.status !== 'oncall')) return;
@@ -530,23 +531,27 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const pub = usePublicSettings();
   const [nextIn, setNextIn] = useState<number | null>(null);
   const firstRef = useRef(true);
-  useEffect(() => { if (!auto) { setNextIn(null); firstRef.current = true; } }, [auto]);
+  // When the next call is due. Set once per gap, so a queue refresh mid-countdown doesn't restart the 20 s.
+  const dueRef = useRef<number | null>(null);
+  useEffect(() => { if (!auto) { setNextIn(null); firstRef.current = true; dueRef.current = null; } }, [auto]);
+  useEffect(() => { if (active) dueRef.current = null; }, [active]);
   useEffect(() => {
     if (!auto || active || busy || !queueQ.data) { setNextIn(null); return; }
     const next = queue[0];
     if (!next) { setAuto(false); setNextIn(null); toast('Queue is empty. Unreached numbers return next shift.'); return; }
     // The first call after switching the power dialer on goes straight away; later ones wait the set gap.
-    let left = firstRef.current ? 0 : Math.max(0, Math.round(pub.data?.dialerDelaySec ?? 20));
+    if (dueRef.current == null) dueRef.current = Date.now() + (firstRef.current ? 0 : Math.max(0, Math.round(pub.data?.dialerDelaySec ?? 20)) * 1000);
     firstRef.current = false;
-    const go = () => { setNextIn(null); if (autoRef.current && !activeRef.current) void callLead(next.lead); };
-    if (left <= 0) { const t = setTimeout(go, 600); return () => clearTimeout(t); }
-    setNextIn(left);
-    const t = setInterval(() => { left -= 1; if (left <= 0) { clearInterval(t); go(); } else setNextIn(left); }, 1000);
+    const go = () => { setNextIn(null); dueRef.current = null; if (autoRef.current && !activeRef.current) void callLead((queueRef.current[0] ?? next).lead); };
+    const secsLeft = () => Math.ceil(((dueRef.current ?? 0) - Date.now()) / 1000);
+    if (secsLeft() <= 0) { const t = setTimeout(go, 600); return () => clearTimeout(t); }
+    setNextIn(secsLeft());
+    const t = setInterval(() => { const l = secsLeft(); if (l <= 0) { clearInterval(t); go(); } else setNextIn(l); }, 250);
     return () => clearInterval(t);
   }, [auto, active, busy, queueQ.data, skipTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const value: Ctx = {
-    voiceReady, phone, reloadPhone, active, muted, note, setNote, auto, setAuto, nextIn, callNextNow: () => { firstRef.current = true; setSkipTick((x) => x + 1); }, queue, queueMine, setQueueMine, incoming, monitor, won, clearWon: () => setWon(null), busy, elapsed,
+    voiceReady, phone, reloadPhone, active, muted, note, setNote, auto, setAuto, nextIn, callNextNow: () => { firstRef.current = true; dueRef.current = null; setSkipTick((x) => x + 1); }, queue, queueMine, setQueueMine, incoming, monitor, won, clearWon: () => setWon(null), busy, elapsed,
     callLead, callNumber, redial, answer, decline, hangUp, toggleMute, held, toggleHold, dropVoicemail, sendDigits, logResult, attachLead, dismiss, endManual,
     transfer, completeTransfer, cancelTransfer, listen, stopListening,
   };
