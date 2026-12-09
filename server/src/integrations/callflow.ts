@@ -250,7 +250,8 @@ callWebhooks.post('/inbound', form, requireTwilioSignature, ah(async (req, res) 
   }
   // Direct line: the number's user, else the lead's owner.
   const ownerId = num?.userId ?? (await db.query.users.findFirst({ where: and(eq(users.twilioNumber, to), eq(users.active, true)) }))?.id ?? lead?.agentId ?? null;
-  await route(vr, { agencyId, candidates: ownerId ? [ownerId] : [], from, callSid: sid, leadId: lead?.id ?? null, label: 'direct line' });
+  // A number nobody owns (e.g. a shared office line) rings every available agent instead of going straight to voicemail.
+  await route(vr, { agencyId, candidates: ownerId ? [ownerId] : [], anyAgent: !ownerId, from, callSid: sid, leadId: lead?.id ?? null, label: ownerId ? 'direct line' : (num?.label || 'office line') });
   xml(res, vr);
 }));
 
