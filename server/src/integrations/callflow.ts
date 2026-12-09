@@ -351,10 +351,17 @@ callWebhooks.post('/agent-join', form, requireTwilioSignature, ah(async (req, re
 }));
 
 callWebhooks.post('/agent-status', form, requireTwilioSignature, ah(async (req, res) => {
-  const c = await live(String(req.query.id));
+  let c = await live(String(req.query.id));
   if (!c || c.status === 'ended') return res.sendStatus(204);
   const st = String(req.body.CallStatus ?? '');
   const legSid = String(req.body.CallSid ?? '');
+  // One phone can fail instantly (e.g. an agent whose browser phone is offline) while the other phones are still
+  // being rung and before the list of ringing phones is saved. Wait for that list instead of treating this phone
+  // as the only one, which used to end the call while everyone else's phone kept ringing.
+  if (!c.ringLegs?.some((l) => l.sid === legSid)) {
+    for (let i = 0; i < 20 && c && c.status !== 'ended' && !c.ringLegs?.some((l) => l.sid === legSid); i++) { await new Promise((r) => setTimeout(r, 250)); c = await live(c.id); }
+    if (!c || c.status === 'ended') return res.sendStatus(204);
+  }
   if (c.ringLegs && c.ringLegs.length > 1) {
     // Ringing several phones: answering is handled when the call is picked up; a phone that stops ringing only
     // matters if every other phone has stopped too.
@@ -369,6 +376,7 @@ callWebhooks.post('/agent-status', form, requireTwilioSignature, ah(async (req, 
   else if (c.status === 'ringing' && ['busy', 'no-answer', 'failed', 'canceled', 'completed'].includes(st)) {
     // Not answered: the caller leaves a voicemail for that agent.
     await patchLive(c.id, { status: 'ended', endedAt: new Date(), endReason: 'missed' });
+    for (const l of c.ringLegs ?? []) if (l.sid !== legSid) await twilioClient().calls(l.sid).update({ status: 'canceled' }).catch(() => undefined);
     if (c.customerCallSid) await twilioClient().calls(c.customerCallSid).update({ url: hook('vm', c.id), method: 'POST' }).catch((e) => console.warn('voicemail redirect failed', e));
     await push((await live(c.id))!, 'ended');
   }
