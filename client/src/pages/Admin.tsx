@@ -295,13 +295,15 @@ function Sources() {
   const [name, setName] = useState('');
   const refresh = () => qc.invalidateQueries({ queryKey: ['lookups'] });
   const upd = useMutation({ mutationFn: (b: { id: string; costPerLead: number }) => api(`/admin/lead-sources/${b.id}`, { method: 'PATCH', json: { costPerLead: b.costPerLead } }), onSuccess: () => { refresh(); toast('Cost per lead saved'); }, onError: (e) => toast(err(e), 'alert') });
+  const hide = useMutation({ mutationFn: (b: { id: string; hidden: boolean }) => api(`/admin/lead-sources/${b.id}`, { method: 'PATCH', json: { hidden: b.hidden } }), onSuccess: (_d, b) => { refresh(); qc.invalidateQueries({ queryKey: ['reports'] }); toast(b.hidden ? 'Source hidden' : 'Source shown again'); }, onError: (e) => toast(err(e), 'alert') });
   const add = useMutation({ mutationFn: () => api('/admin/lead-sources', { method: 'POST', json: { name, isVendor: true } }), onSuccess: () => { setName(''); refresh(); toast('Source added'); }, onError: (e) => toast(err(e), 'alert') });
   return (
     <>
-      <h2>Lead sources & cost per lead</h2><p className="help">Cost per lead feeds the ROI report. Vendor addresses for sending leads are under Integrations.</p>
-      <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Source</th><th>Type</th><th>Cost per lead ($)</th></tr></thead><tbody>
+      <h2>Lead sources & cost per lead</h2><p className="help">Cost per lead feeds the ROI report. Vendor addresses for sending leads are under Integrations. Hidden sources are left out of the Leads filters and Reports; their leads still come in and nothing is deleted.</p>
+      <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Source</th><th>Type</th><th>Cost per lead ($)</th><th>Shown</th></tr></thead><tbody>
         {(lookups.data?.sources ?? []).map((s) => <tr key={s.id}><td>{s.name}</td><td>{s.isVendor ? 'Lead vendor' : 'Channel'}</td>
-          <td><input className="input num" type="number" style={{ width: 100 }} defaultValue={s.costPerLead} aria-label={`${s.name} cost`} onBlur={(e) => Number(e.target.value) !== s.costPerLead && upd.mutate({ id: s.id, costPerLead: Number(e.target.value) })} /></td></tr>)}
+          <td><input className="input num" type="number" style={{ width: 100 }} defaultValue={s.costPerLead} aria-label={`${s.name} cost`} onBlur={(e) => Number(e.target.value) !== s.costPerLead && upd.mutate({ id: s.id, costPerLead: Number(e.target.value) })} /></td>
+          <td><button className="btn sm" disabled={hide.isPending} onClick={() => hide.mutate({ id: s.id, hidden: !s.hidden })}>{s.hidden ? 'Unhide' : 'Hide'}</button>{s.hidden && <small className="muted"> Hidden</small>}</td></tr>)}
       </tbody></table></div>
       <div className="row"><input className="input" style={{ flex: 1 }} placeholder="New source or vendor" value={name} onChange={(e) => setName(e.target.value)} aria-label="New source" /><button className="btn" disabled={!name.trim()} onClick={() => add.mutate()}><Icon name="plus" className="sm" />Add source</button></div>
     </>
