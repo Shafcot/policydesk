@@ -89,6 +89,8 @@ export const leadSources = mysqlTable('lead_sources', {
   name: varchar('name', { length: 80 }).notNull(),
   costPerLead: money('cost_per_lead').notNull().default(0),
   isVendor: boolean('is_vendor').notNull().default(false),
+  /** Hidden from lead filters and reports (Settings → Lead sources). Leads still arrive and keep it. */
+  hidden: boolean('hidden').notNull().default(false),
   /** Secret part of this source's webhook URL (/webhooks/leads/<key>) for vendors and website forms. */
   webhookKey: varchar('webhook_key', { length: 48 }).unique(),
 });

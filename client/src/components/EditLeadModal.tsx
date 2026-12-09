@@ -28,7 +28,7 @@ export function EditLeadModal({ lead, onClose }: { lead: Lead; onClose: () => vo
     },
     onError: (e) => setErr(e instanceof ApiError ? e.message : 'Could not save'),
   });
-  const sources = [...new Set([f.source, ...(lookups.data?.sources ?? []).map((s) => s.name)])].filter(Boolean).sort((a, b) => a.localeCompare(b));
+  const sources = [...new Set([f.source, ...(lookups.data?.sources ?? []).filter((s) => !s.hidden).map((s) => s.name)])].filter(Boolean).sort((a, b) => a.localeCompare(b));
   return (
     <Modal title="Edit lead" onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!f.firstName.trim() || save.isPending} onClick={() => save.mutate()}>Save changes</button></>}>

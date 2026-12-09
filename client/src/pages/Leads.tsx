@@ -91,7 +91,7 @@ export function Leads() {
       <div className="filters" style={{ marginBottom: 12 }}>
         <input className="input grow" placeholder="Search name, phone, email" value={f.q} onChange={set('q')} aria-label="Search leads" />
         <select className="input" value={f.stage} onChange={set('stage')} aria-label="Stage"><option value="">All stages</option>{STAGES.map((s) => <option key={s.k} value={s.k}>{s.n}</option>)}</select>
-        <select className="input" value={f.source} onChange={set('source')} aria-label="Source"><option value="">All sources</option>{(lookups.data?.sources ?? []).map((s) => <option key={s.id}>{s.name}</option>)}</select>
+        <select className="input" value={f.source} onChange={set('source')} aria-label="Source"><option value="">All sources</option>{(lookups.data?.sources ?? []).filter((s) => !s.hidden || s.name === f.source).map((s) => <option key={s.id}>{s.name}</option>)}</select>
         {<select className="input" value={f.agent} onChange={set('agent')} aria-label="Agent"><option value="">All agents</option><option value="none">Unassigned</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
         <select className="input" value={f.line} onChange={set('line')} aria-label="Line"><option value="">All lines</option>{LINES.map((l) => <option key={l}>{l}</option>)}</select>
         <select className="input" value={f.type} onChange={set('type')} aria-label="Type"><option value="">Personal & commercial</option><option value="personal">Personal</option><option value="commercial">Commercial</option></select>

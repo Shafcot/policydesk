@@ -36,7 +36,7 @@ export function NewLeadModal({ onClose, initial, assignToMe, onCreated, note }: 
         <div className="field"><label htmlFor="nl-line">Line of insurance</label><select id="nl-line" className="input" value={f.line} onChange={set('line')}>{LINES.map((l) => <option key={l}>{l}</option>)}</select></div>
         <div className="field"><label htmlFor="nl-source">Source</label><select id="nl-source" className="input" required value={f.source} onChange={set('source')}>
           <option value="" disabled>Choose a source…</option>
-          {[...new Map((lookups.data?.sources ?? []).map((s) => [s.name.toLowerCase(), s])).values()].sort((a, b) => a.name.localeCompare(b.name)).map((s) => <option key={s.id}>{s.name}</option>)}
+          {[...new Map((lookups.data?.sources ?? []).filter((s) => !s.hidden).map((s) => [s.name.toLowerCase(), s])).values()].sort((a, b) => a.name.localeCompare(b.name)).map((s) => <option key={s.id}>{s.name}</option>)}
         </select></div>
         <div className="field full"><label htmlFor="nl-agent">Assign to</label><select id="nl-agent" className="input" value={f.agentId} onChange={set('agentId')}>
           <option value="">{assignToMe ? 'Me' : 'Automatically (agency rule)'}</option>

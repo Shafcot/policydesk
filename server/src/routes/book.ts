@@ -228,9 +228,9 @@ bookRouter.get('/reports', ah<AuthedRequest>(async (req, res) => {
   res.json({
     from: from.toISOString(),
     production: periods.map((p) => ({ month: p.key, label: p.label, premium: byMonth.filter((r) => r.soldAt >= p.start && r.soldAt < p.end).reduce((t, r) => t + Number(r.premium), 0) })),
-    bySource: bySource.map((r) => ({ name: r.key ?? 'Unknown', premium: Number(r.total), sold: r.n })).sort((a, b) => b.premium - a.premium),
+    bySource: bySource.filter((r) => !sources.some((s) => s.hidden && s.name === r.key)).map((r) => ({ name: r.key ?? 'Unknown', premium: Number(r.total), sold: r.n })).sort((a, b) => b.premium - a.premium),
     byCarrier: byCarrier.map((r) => ({ name: r.key, premium: Number(r.total), sold: r.n })).sort((a, b) => b.premium - a.premium),
-    roi: sources.map((s) => {
+    roi: sources.filter((s) => !s.hidden).map((s) => {
       const l = leadsBySource.find((x) => x.key === s.name); const rev = Number(bySource.find((x) => x.key === s.name)?.total ?? 0);
       const leadsN = l?.n ?? 0; const cost = leadsN * s.costPerLead;
       return { name: s.name, vendor: s.isVendor, leads: leadsN, badLeads: Number(l?.bad ?? 0), goodLeads: leadsN - Number(l?.bad ?? 0), costPerLead: s.costPerLead, cost, won: l?.won ?? 0, conversion: leadsN ? Math.round(((l?.won ?? 0) / leadsN) * 100) : 0, revenue: rev, roi: cost ? Math.round(((rev - cost) / cost) * 100) : null };

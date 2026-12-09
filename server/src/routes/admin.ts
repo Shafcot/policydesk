@@ -160,7 +160,7 @@ adminRouter.post('/lead-sources', requireAdmin, ah<AuthedRequest>(async (req, re
   res.status(201).json(s);
 }));
 adminRouter.patch('/lead-sources/:id', requireAdmin, ah<AuthedRequest>(async (req, res) => {
-  const b = z.object({ costPerLead: z.number().min(0).optional(), isVendor: z.boolean().optional() }).parse(req.body);
+  const b = z.object({ costPerLead: z.number().min(0).optional(), isVendor: z.boolean().optional(), hidden: z.boolean().optional() }).parse(req.body);
   const [s] = await updateReturning(db, leadSources, b, and(eq(leadSources.id, String(req.params.id)), eq(leadSources.agencyId, req.user.agencyId)));
   if (!s) throw notFound('Source not found');
   res.json(s);

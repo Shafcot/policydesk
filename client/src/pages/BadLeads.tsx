@@ -86,7 +86,7 @@ export function BadLeads() {
       <section className="panel" style={{ marginTop: 16 }}>
         <div className="panel-h"><h2>{reason ? BAD[reason].n : 'All bad leads'}{source ? ` · ${source}` : ''} <small className="muted">{data.leads.length}</small></h2>
           <div className="row" style={{ gap: 6 }}>
-            <select className="input" style={{ width: 'auto' }} value={source} onChange={(e) => setSource(e.target.value)} aria-label="Source"><option value="">All sources</option>{(lookups.data?.sources ?? []).map((s) => <option key={s.id}>{s.name}</option>)}</select>
+            <select className="input" style={{ width: 'auto' }} value={source} onChange={(e) => setSource(e.target.value)} aria-label="Source"><option value="">All sources</option>{(lookups.data?.sources ?? []).filter((s) => !s.hidden || s.name === source).map((s) => <option key={s.id}>{s.name}</option>)}</select>
             <button className="btn sm" onClick={() => navigate(`/leads?bad=${reason || 'any'}${source ? `&source=${encodeURIComponent(source)}` : ''}`)}><Icon name="users" className="sm" />Open in Leads</button>
             <button className="btn sm primary" disabled={!data.leads.length} onClick={() => downloadCsv(`bad-leads-${new Date().toISOString().slice(0, 10)}.csv`, csvRows())}><Icon name="download" className="sm" />Export CSV</button>
           </div></div>
