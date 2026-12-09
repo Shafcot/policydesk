@@ -298,6 +298,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
   });
   useLiveEvent<{ status: 'available' | 'oncall' | 'offline' }>('me:status', (p) => { if (user && user.status !== p.status) setUser({ ...user, status: p.status }); });
 
+  // While an outgoing call rings, play a ringing tone so the agent knows it's still going (the call room is silent until the customer answers).
+  const ringing = !!active && active.live && active.direction === 'out' && active.state === 'ringing' && !rcPhone.current;
+  useEffect(() => (ringing ? startRingback() : undefined), [ringing]);
+
   /* ---- placing calls ---- */
   const startLive = useCallback(async (base: Omit<ActiveCall, 'live' | 'state' | 'liveCallId' | 'startedAt' | 'endedAt' | 'transfer'>, params: Record<string, string>) => {
     setMuted(false);
@@ -562,4 +566,16 @@ export function CallProvider({ children }: { children: ReactNode }) {
 export function useTick(on: boolean) {
   const [, set] = useState(0);
   useEffect(() => { if (!on) return; const t = setInterval(() => set((x) => x + 1), 1000); return () => clearInterval(t); }, [on]);
+}
+
+/** US ringback (440 + 480 Hz, 2 s on / 4 s off), made in the browser. Returns a stop function. */
+function startRingback(): () => void {
+  let ctx: AudioContext | null = null;
+  try { ctx = new AudioContext(); } catch { return () => undefined; }
+  const out = ctx.createGain(); out.gain.value = 0; out.connect(ctx.destination);
+  const oscs = [440, 480].map((f) => { const o = ctx!.createOscillator(); o.frequency.value = f; o.connect(out); o.start(); return o; });
+  const t0 = ctx.currentTime + 0.05;
+  for (let i = 0; i < 100; i++) { const t = t0 + i * 6; out.gain.setValueAtTime(0.08, t); out.gain.setValueAtTime(0, t + 2); }
+  void ctx.resume().catch(() => undefined);
+  return () => { oscs.forEach((o) => { try { o.stop(); } catch { /* already stopped */ } }); void ctx!.close().catch(() => undefined); };
 }
