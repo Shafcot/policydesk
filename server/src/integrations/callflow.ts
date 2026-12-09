@@ -180,7 +180,7 @@ callWebhooks.post('/conf-events', form, requireTwilioSignature, ah(async (req, r
     const agent = fresh.agentId ? await db.query.users.findFirst({ where: eq(users.id, fresh.agentId) }) : null;
     try {
       const call = await twilioClient().calls.create({
-        to: fresh.customerNumber, from: await callerIdFor(agent), timeout: 25,
+        to: fresh.customerNumber, from: await callerIdFor(agent), timeout: 60, // long enough to reach the customer's voicemail
         url: hook('customer-join', fresh.id), statusCallback: hook('customer-status', fresh.id), statusCallbackEvent: ['ringing', 'answered', 'completed'],
       });
       await patchLive(fresh.id, { customerCallSid: call.sid });

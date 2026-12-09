@@ -212,7 +212,7 @@ bookRouter.get('/reports', ah<AuthedRequest>(async (req, res) => {
     db.select({ key: sales.carrier, total: sql<number>`cast(sum(${sales.premium}) as double)`, n: sql<number>`count(*)` }).from(sales).where(sWhere).groupBy(sales.carrier),
     // Sales in the window; bucketed into the agency's target months below (works on any MySQL, no time-zone tables needed).
     db.select({ soldAt: sales.soldAt, premium: sales.premium }).from(sales).where(sWhere),
-    db.select({ key: leads.source, n: sql<number>`count(*)`, won: sql<number>`cast(coalesce(sum(case when ${leads.stage} = 'won' then 1 else 0 end),0) as signed)` }).from(leads).where(lWhere).groupBy(leads.source),
+    db.select({ key: leads.source, n: sql<number>`count(*)`, bad: sql<number>`cast(coalesce(sum(case when ${leads.badReason} is not null then 1 else 0 end),0) as signed)`, won: sql<number>`cast(coalesce(sum(case when ${leads.stage} = 'won' then 1 else 0 end),0) as signed)` }).from(leads).where(lWhere).groupBy(leads.source),
     db.select({ userId: calls.userId, n: sql<number>`count(*)`,
       contacts: sql<number>`cast(coalesce(sum(case when ${calls.result} not in (${sql.join(NOT_REACHED.map((r) => sql`${r}`), sql`, `)}) then 1 else 0 end),0) as signed)`,
       quotes: sql<number>`cast(coalesce(sum(case when ${calls.result} = 'quoted' then 1 else 0 end),0) as signed)`,
@@ -233,7 +233,7 @@ bookRouter.get('/reports', ah<AuthedRequest>(async (req, res) => {
     roi: sources.map((s) => {
       const l = leadsBySource.find((x) => x.key === s.name); const rev = Number(bySource.find((x) => x.key === s.name)?.total ?? 0);
       const leadsN = l?.n ?? 0; const cost = leadsN * s.costPerLead;
-      return { name: s.name, vendor: s.isVendor, leads: leadsN, costPerLead: s.costPerLead, cost, won: l?.won ?? 0, conversion: leadsN ? Math.round(((l?.won ?? 0) / leadsN) * 100) : 0, revenue: rev, roi: cost ? Math.round(((rev - cost) / cost) * 100) : null };
+      return { name: s.name, vendor: s.isVendor, leads: leadsN, badLeads: Number(l?.bad ?? 0), goodLeads: leadsN - Number(l?.bad ?? 0), costPerLead: s.costPerLead, cost, won: l?.won ?? 0, conversion: leadsN ? Math.round(((l?.won ?? 0) / leadsN) * 100) : 0, revenue: rev, roi: cost ? Math.round(((rev - cost) / cost) * 100) : null };
     }),
     agents: scopedTeam.map((u) => {
       const s = byAgent.find((x) => x.agentId === u.id); const c = perfCalls.find((x) => x.userId === u.id); const l = leadsByAgent.find((x) => x.agentId === u.id);
