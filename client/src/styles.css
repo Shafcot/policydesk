@@ -638,3 +638,10 @@ html{background:var(--bg)}
 .quote-form .consent { align-items: flex-start; gap: 10px; margin: 14px 0; font-size: 13px; line-height: 1.5; }
 .quote-form .consent input { margin-top: 3px; flex: none; }
 .quote-form .hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+
+.quick-links{position:relative;display:inline-block}
+.quick-links .pop{left:0;right:auto;width:300px;padding:6px 0}
+.quick-links .pop .li{display:block;width:100%;text-align:left;background:none;border:0;font:inherit;color:inherit;cursor:pointer;padding:10px 16px}
+.quick-links .pop .li:hover:not(:disabled){background:var(--hover, rgba(37,99,235,.08))}
+.quick-links .pop .li:disabled{opacity:.45;cursor:not-allowed}
+.quick-links .ql-addr{display:block;padding:8px 16px 6px;border-top:1px solid var(--line);margin-top:4px;line-height:1.35}

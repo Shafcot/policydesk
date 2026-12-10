@@ -8,6 +8,7 @@ import { ago, dur, fdate, fdateY, fdt, ftime, money, toLocalInput } from '../lib
 import { usePublicSettings, useTeam } from '../lib/hooks';
 import { useToast } from '../lib/toast';
 import { Icon } from './Icon';
+import { QuickLinks } from './QuickLinks';
 import { Avatar, Pill, ResultPill } from './ui';
 import { WonModal } from './WonModal';
 import { EditLeadModal } from './EditLeadModal';
@@ -109,6 +110,7 @@ function DrawerBody({ id, onClose, embedded }: { id: string; onClose?: () => voi
           {l.stage !== 'won' ? <button className="btn" onClick={() => setWon(true)}><Icon name="shield" className="sm" />Mark won</button>
             : <button className="btn" onClick={() => setWon(true)}><Icon name="plus" className="sm" />Add policy</button>}
           <button className="btn" onClick={() => setEditing(true)}><Icon name="edit" className="sm" />Edit</button>
+          <QuickLinks lead={l} />
           {isSuperAdmin && !embedded && <button className="btn danger" onClick={() => setDeleting(true)}><Icon name="trash" className="sm" />Delete lead</button>}
         </div>
       </div>
