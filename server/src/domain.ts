@@ -62,7 +62,8 @@ export const lineType = (line: string): 'personal' | 'commercial' =>
   (COMMERCIAL_LINES as readonly string[]).includes(line) ? 'commercial' : 'personal';
 
 export type AgencySettings = {
-  assignRule: 'round_robin' | 'availability' | 'line';
+  /** 'none' = new leads stay unassigned until someone assigns them (Assign to me, or an admin picks the agent). */
+  assignRule: 'none' | 'round_robin' | 'availability' | 'line';
   skipOffline: boolean;
   skipAtLimit: boolean;
   attemptsDay1: number;

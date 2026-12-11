@@ -125,6 +125,7 @@ export async function createLead(agencyId: string, body: z.infer<typeof NewLead>
   await fire(db, 'new_lead', { agencyId, leadId: lead.id });
   emitLead(agencyId, lead.agentId, 'lead:new', { id: lead.id, name, source: lead.source });
   if (agent) await notify(db, { agencyId, userId: agent.id, kind: 'lead', text: `New lead assigned to ${agent.name}: ${name}`, leadId: lead.id });
+  else if ((await getSettings(agencyId)).assignRule === 'none') await notify(db, { agencyId, userId: null, kind: 'lead', text: `New lead ${name} (${lead.source}) is unassigned. Open it and click Assign to me to take it.`, leadId: lead.id });
   else await notify(db, { agencyId, userId: null, kind: 'warn', text: `No agent matched ${name}. Lead is waiting in intake.`, leadId: lead.id });
   return lead;
 }
@@ -195,6 +196,11 @@ leadsRouter.patch('/:id', ah<AuthedRequest>(async (req, res) => {
     if (body.source !== undefined) set.source = body.source;
     if (body.aiStatus !== undefined) { set.aiStatus = body.aiStatus; if (body.aiStatus === null) set.aiTurns = 0; }
     await tx.update(leads).set(set).where(eq(leads.id, lead.id));
+    // Keep a record of who assigned the lead to whom.
+    if (body.agentId !== undefined && body.agentId !== lead.agentId) {
+      const to = body.agentId ? (await tx.query.users.findFirst({ where: eq(users.id, body.agentId) }))?.name ?? 'a teammate' : null;
+      await tx.insert(notes).values({ leadId: lead.id, userId: req.user.id, body: to ? (body.agentId === req.user.id ? `${req.user.name} assigned this lead to themselves.` : `${req.user.name} assigned this lead to ${to}.`) : `${req.user.name} unassigned this lead.` });
+    }
     if (body.automation === null) await stopRuns(tx, lead.id, 'manual');
     if (body.badReason !== undefined) {
       if (body.badReason === null && lead.badReason && !isManager(req.user)) throw forbidden('Only the Super Admin can clear a bad-lead flag');

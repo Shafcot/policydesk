@@ -22,6 +22,8 @@ export type CallState = 'ringing' | 'connected' | 'ended' | 'manual';
 export type Transfer = { mode: 'warm' | 'blind' | 'add'; label: string; state: 'ringing' | 'joined' | 'handoff' | 'failed' } | null;
 export type ActiveCall = {
   lead: Lead | null;
+  /** Sound came from the customer's side while ringing (they answered); the ringing tone stops. */
+  answeredSound?: boolean;
   /** E.164 for typed / inbound numbers; the lead's phone otherwise. */
   number: string;
   direction: 'out' | 'in';
@@ -214,11 +216,17 @@ export function CallProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const ended = useCallback(() => {
+    stopRingback();
     setActive((a) => (a && a.state !== 'ended' ? { ...a, state: 'ended', endedAt: Date.now() } : a));
   }, [setActive]);
 
   const track = useCallback((call: Call) => {
     callRef.current = call;
+    // Sound coming from the far end means the customer picked up (or voicemail answered): stop the ringing tone now,
+    // even if the "answered" update from the server hasn't arrived yet.
+    call.on('volume', (_input: number, output: number) => {
+      if (output > 0.03 && callRef.current === call && ringbackOn()) { stopRingback(); setActive((a) => (a && a.state === 'ringing' && !a.answeredSound ? { ...a, answeredSound: true } : a)); }
+    });
     call.on('disconnect', () => { if (callRef.current === call) ended(); });
     call.on('cancel', () => { if (callRef.current === call) ended(); });
     call.on('error', (e: { message?: string }) => { if (callRef.current === call) { ended(); toast(`Call error: ${e.message ?? 'unknown'}`, 'alert'); } });
@@ -299,8 +307,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
   useLiveEvent<{ status: 'available' | 'oncall' | 'offline' }>('me:status', (p) => { if (user && user.status !== p.status) setUser({ ...user, status: p.status }); });
 
   // While an outgoing call rings, play a ringing tone so the agent knows it's still going (the call room is silent until the customer answers).
-  const ringing = !!active && active.live && active.direction === 'out' && active.state === 'ringing' && !rcPhone.current;
-  useEffect(() => (ringing ? startRingback() : undefined), [ringing]);
+  // It stops as soon as the call connects, the customer's side makes sound (see track), the call ends, or after 65 s.
+  const ringing = !!active && active.live && active.direction === 'out' && active.state === 'ringing' && !rcPhone.current && !active.answeredSound;
+  useEffect(() => { if (!ringing) { stopRingback(); return; } startRingback(); return stopRingback; }, [ringing]);
 
   /* ---- placing calls ---- */
   const startLive = useCallback(async (base: Omit<ActiveCall, 'live' | 'state' | 'liveCallId' | 'startedAt' | 'endedAt' | 'transfer'>, params: Record<string, string>) => {
@@ -568,14 +577,26 @@ export function useTick(on: boolean) {
   useEffect(() => { if (!on) return; const t = setInterval(() => set((x) => x + 1), 1000); return () => clearInterval(t); }, [on]);
 }
 
-/** US ringback (440 + 480 Hz, 2 s on / 4 s off), made in the browser. Returns a stop function. */
-function startRingback(): () => void {
+/** US ringback (440 + 480 Hz, 2 s on / 4 s off), made in the browser. Only one plays at a time; stopRingback() is safe to call any time. */
+let ringback: { stop: () => void; timer: ReturnType<typeof setTimeout> } | null = null;
+function ringbackOn() { return ringback !== null; }
+function stopRingback() {
+  const r = ringback; ringback = null;
+  if (r) { clearTimeout(r.timer); r.stop(); }
+}
+function startRingback() {
+  stopRingback();
   let ctx: AudioContext | null = null;
-  try { ctx = new AudioContext(); } catch { return () => undefined; }
+  try { ctx = new AudioContext(); } catch { return; }
   const out = ctx.createGain(); out.gain.value = 0; out.connect(ctx.destination);
   const oscs = [440, 480].map((f) => { const o = ctx!.createOscillator(); o.frequency.value = f; o.connect(out); o.start(); return o; });
   const t0 = ctx.currentTime + 0.05;
-  for (let i = 0; i < 100; i++) { const t = t0 + i * 6; out.gain.setValueAtTime(0.08, t); out.gain.setValueAtTime(0, t + 2); }
+  for (let i = 0; i < 11; i++) { const t = t0 + i * 6; out.gain.setValueAtTime(0.08, t); out.gain.setValueAtTime(0, t + 2); }
   void ctx.resume().catch(() => undefined);
-  return () => { oscs.forEach((o) => { try { o.stop(); } catch { /* already stopped */ } }); void ctx!.close().catch(() => undefined); };
+  const stop = () => {
+    try { out.gain.cancelScheduledValues(0); out.gain.value = 0; out.disconnect(); } catch { /* closed */ }
+    oscs.forEach((o) => { try { o.stop(); o.disconnect(); } catch { /* already stopped */ } });
+    void ctx!.close().catch(() => undefined);
+  };
+  ringback = { stop, timer: setTimeout(stopRingback, 65_000) }; // a call never rings longer than 60 s
 }
