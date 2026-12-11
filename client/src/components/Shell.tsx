@@ -33,6 +33,7 @@ const NAV: [string, NavItem[]][] = [
   ['Growth', [
     { to: '/automations', label: 'Automations', icon: 'zap' },
     { to: '/campaigns', label: 'Campaigns', icon: 'megaphone' },
+    { to: '/meta-ads', label: 'Meta Ads', icon: 'chart' },
   ]],
   ['Book of business', [
     { to: '/customers', label: 'Customers & policies', icon: 'shield' },

@@ -215,7 +215,7 @@ webhooks.post('/leads/:key', json, form, text, ah(async (req, res) => {
   res.status(r.duplicate ? 200 : 201).json({ ok: true, duplicate: !!r.duplicate });
 }));
 
-type MetaLead = { error?: { message: string }; field_data?: { name: string; values?: string[] }[]; form_id?: string; campaign_name?: string; ad_name?: string; platform?: string; is_organic?: boolean };
+type MetaLead = { error?: { message: string }; field_data?: { name: string; values?: string[] }[]; form_id?: string; campaign_id?: string; campaign_name?: string; adset_id?: string; ad_id?: string; ad_name?: string; platform?: string; is_organic?: boolean };
 
 /** Insurance line for a Meta lead: from its coverage answer, else the form's name (business forms → General Liability). */
 export function metaLine(answers: string, formName: string) {
@@ -258,11 +258,13 @@ webhooks.post('/facebook', json, ah(async (req, res) => {
     if (ch.field !== 'leadgen' || !ch.value?.leadgen_id) continue;
     try {
       const graph = (path: string) => fetch(`https://graph.facebook.com/${f.graphVersion}/${path}${path.includes('?') ? '&' : '?'}access_token=${encodeURIComponent(f.pageToken)}`).then((r) => r.json());
-      const data = await graph(`${ch.value.leadgen_id}?fields=field_data,form_id,campaign_name,ad_name,platform,is_organic`) as MetaLead;
+      const data = await graph(`${ch.value.leadgen_id}?fields=field_data,form_id,campaign_id,campaign_name,adset_id,ad_id,ad_name,platform,is_organic`) as MetaLead;
       if (data.error) { console.error('facebook lead fetch failed', data.error.message); continue; }
       const formName = data.form_id ? ((await graph(`${data.form_id}?fields=name`).catch(() => ({}))) as { name?: string }).name ?? '' : '';
       const r = await intake(agencyId, 'Facebook Ads', metaLeadToLead(data, formName), { allowNoPhone: true, note: metaLeadNote(data, formName, ch.value.leadgen_id) });
       if (!r.ok) console.error('facebook lead not added:', r.reason, ch.value.leadgen_id);
+      // Remember which campaign and ad it came from, for the Meta Ads page.
+      else if ('id' in r && r.id) await db.update(leads).set({ metaCampaignId: data.campaign_id ?? null, metaCampaignName: data.campaign_name ?? null, metaAdsetId: data.adset_id ?? null, metaAdId: data.ad_id ?? null, metaAdName: data.ad_name ?? null }).where(eq(leads.id, r.id));
     } catch (e) { console.error('facebook lead fetch failed', e); }
   }
 }));

@@ -119,6 +119,12 @@ export const leads = mysqlTable('leads', {
   optOut: boolean('opt_out').notNull().default(false),
   /** Text consent from the Get a quote form: false = they did not agree, so no texts; null = not asked (older leads, other sources). */
   smsConsent: boolean('sms_consent'),
+  /** Facebook / Instagram lead ads: the campaign and ad it came from (ids from the lead; names also for older leads). */
+  metaCampaignId: varchar('meta_campaign_id', { length: 40 }),
+  metaCampaignName: varchar('meta_campaign_name', { length: 255 }),
+  metaAdsetId: varchar('meta_adset_id', { length: 40 }),
+  metaAdId: varchar('meta_ad_id', { length: 40 }),
+  metaAdName: varchar('meta_ad_name', { length: 255 }),
   automation: varchar('automation', { length: 120 }),
   /** Live-call lock: set while a user is on a call with this lead. */
   lockedById: uuid('locked_by_id').references(() => users.id, { onDelete: 'set null' }),

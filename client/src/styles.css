@@ -647,3 +647,14 @@ html{background:var(--bg)}
 .quick-links .ql-addr{display:block;padding:8px 16px 6px;border-top:1px solid var(--line);margin-top:4px;line-height:1.35}
 .report-range{gap:6px;align-items:center;flex-wrap:nowrap}
 .report-range .input{width:auto;min-width:140px}
+.meta-sync{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:14px;font-size:13.5px}
+.meta-sync>span:nth-child(2){flex:1;min-width:220px}
+.meta-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.meta-name.sub{padding-left:24px}
+.meta-st{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--bg);color:var(--muted)}
+.meta-st.on{background:color-mix(in srgb,var(--ok, #16a34a) 14%,transparent);color:var(--ok, #16a34a)}
+.meta-st.warn{background:color-mix(in srgb,#f59e0b 16%,transparent);color:#b45309}
+.meta-ad td{background:var(--bg);font-size:13px}
+.meta-ad td:first-child{padding-left:28px}
+.meta-table .clickable{cursor:pointer}
+.colchart.meta-days .c i{min-height:2px}
