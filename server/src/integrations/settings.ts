@@ -20,7 +20,9 @@ export const cfg = {
   firebase: () => ({ serviceAccount: v('FIREBASE_SERVICE_ACCOUNT_JSON') }),
   /** Public web config for browser push (safe to send to the browser). */
   firebaseWeb: () => ({ apiKey: v('FIREBASE_WEB_API_KEY'), authDomain: v('FIREBASE_WEB_AUTH_DOMAIN'), projectId: v('FIREBASE_WEB_PROJECT_ID'), messagingSenderId: v('FIREBASE_WEB_MESSAGING_SENDER_ID'), appId: v('FIREBASE_WEB_APP_ID'), vapidKey: v('FIREBASE_WEB_VAPID_KEY') }),
-  facebook: () => ({ appSecret: v('FACEBOOK_APP_SECRET'), verifyToken: v('FACEBOOK_VERIFY_TOKEN'), pageToken: v('FACEBOOK_PAGE_ACCESS_TOKEN'), graphVersion: v('FACEBOOK_GRAPH_VERSION') || 'v21.0' }),
+  facebook: () => ({ appSecret: v('FACEBOOK_APP_SECRET'), verifyToken: v('FACEBOOK_VERIFY_TOKEN'), pageToken: v('FACEBOOK_PAGE_ACCESS_TOKEN'), graphVersion: v('FACEBOOK_GRAPH_VERSION') || 'v21.0',
+    /** Ads reporting (read-only): the ad account and a token with ads_read (a system user token is best). */
+    adAccountId: v('META_AD_ACCOUNT_ID').replace(/^act_/, ''), adsToken: v('META_ADS_TOKEN') }),
   googleAds: () => ({ webhookKey: v('GOOGLE_ADS_WEBHOOK_KEY') }),
   microsoft: () => ({ tenantId: v('MS_TENANT_ID'), clientId: v('MS_CLIENT_ID'), clientSecret: v('MS_CLIENT_SECRET') }),
   ghl: () => ({ apiKey: v('GHL_API_KEY'), locationId: v('GHL_LOCATION_ID'), inboundKey: v('GHL_INBOUND_KEY') }),
@@ -37,6 +39,7 @@ export const enabled = {
   ai: () => !!cfg.openai().apiKey,
   push: () => !!cfg.firebase().serviceAccount,
   facebook: () => { const f = cfg.facebook(); return !!(f.appSecret && f.verifyToken && f.pageToken); },
+  metaAds: () => { const f = cfg.facebook(); return !!(f.adAccountId && (f.adsToken || f.pageToken)); },
   googleAds: () => !!cfg.googleAds().webhookKey,
   outlook: () => { const m = cfg.microsoft(); return !!(m.tenantId && m.clientId && m.clientSecret); },
   /** RingCentral app keys saved and a public https address (needed for the sign-in redirect and text webhooks). */
