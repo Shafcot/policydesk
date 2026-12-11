@@ -17,6 +17,7 @@ import { SettingsPage, Users } from './pages/Admin';
 import { Numbers } from './pages/Numbers';
 import { Automations } from './pages/Automations';
 import { Campaigns } from './pages/Campaigns';
+import { MobileApp } from './pages/mobile/MobileApp';
 
 export function App() {
   const { user, loading } = useAuth();
@@ -30,6 +31,8 @@ export function App() {
   if (pathname.startsWith('/book/')) return <BookingPage slug={decodeURIComponent(pathname.slice(6))} />;
   if (loading) return <div className="empty">Loading…</div>;
   if (!user) return <Login />;
+  // The phone app (installable on the home screen) lives under /app.
+  if (pathname === '/app' || pathname.startsWith('/app/')) return <Routes><Route path="/app/*" element={<MobileApp />} /></Routes>;
   const isSuperAdmin = user.role === 'admin';
   return (
     <Routes>

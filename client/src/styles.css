@@ -645,3 +645,79 @@ html{background:var(--bg)}
 .quick-links .pop .li:hover:not(:disabled){background:var(--hover, rgba(37,99,235,.08))}
 .quick-links .pop .li:disabled{opacity:.45;cursor:not-allowed}
 .quick-links .ql-addr{display:block;padding:8px 16px 6px;border-top:1px solid var(--line);margin-top:4px;line-height:1.35}
+
+/* ---------- Phone app (/app) ---------- */
+.m-app{min-height:100dvh;background:var(--bg);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}
+.m-head{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:10px max(14px,env(safe-area-inset-right,0px)) 10px max(14px,env(safe-area-inset-left,0px));background:var(--surface);border-bottom:1px solid var(--line)}
+.m-head h1{font-size:20px;margin:0;flex:1}
+.m-logo{width:30px;height:30px;object-fit:contain}
+.m-status select{max-width:120px}
+.m-view{flex:1;padding:14px 14px calc(150px + env(safe-area-inset-bottom,0px))}
+.m-stack{display:grid;gap:12px;max-width:640px;margin:0 auto}
+.m-hero h2{margin:0 0 4px;font-size:22px}
+.m-hero p{margin:0;color:var(--muted)}
+.m-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.m-kpis div{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 10px;display:grid;gap:2px;text-align:center}
+.m-kpis b{font-size:24px}
+.m-kpis small{color:var(--muted);font-size:12px;line-height:1.2}
+.m-wide{width:100%;justify-content:center}
+.btn.lg{min-height:48px}
+.m-list{display:grid}
+.m-row{display:flex;align-items:center;gap:12px;padding:12px 14px;border:0;border-top:1px solid var(--line);background:none;text-align:left;font:inherit;color:inherit;cursor:pointer;min-height:56px}
+.m-list>.m-row:first-child{border-top:0}
+.m-row .grow,.m-lead .grow{display:grid;gap:2px;min-width:0}
+.m-row small,.m-lead small{color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m-time{font-weight:700;min-width:64px;font-variant-numeric:tabular-nums}
+.m-empty{padding:16px 14px;margin:0;text-align:center}
+.m-search{position:relative;display:flex;align-items:center}
+.m-search .ic,.m-search svg{position:absolute;left:12px;color:var(--muted)}
+.m-search .input{padding-left:36px;min-height:46px;font-size:16px}
+.m-seg{width:100%}.m-seg button{flex:1;padding:8px}
+.m-cards{gap:8px}
+.m-lead{display:flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:4px 8px 4px 4px}
+.m-dial-idle+.panel .m-lead,.panel .m-lead{border:0;border-top:1px solid var(--line);border-radius:0;background:none}
+.panel .m-list>.m-lead:first-child{border-top:0}
+.m-lead-main{flex:1;display:flex;align-items:center;gap:10px;min-width:0;border:0;background:none;text-align:left;font:inherit;color:inherit;padding:10px;cursor:pointer}
+.m-lead-main b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-call{width:44px;height:44px;border-radius:50%;background:var(--brand-soft);color:var(--brand);flex:none}
+.m-dial-idle{display:grid;justify-items:center;gap:12px;padding:22px 16px;text-align:center}
+.m-dial-idle h2{margin:0}.m-dial-idle p{margin:0}
+.m-dial-idle .ring{width:76px;height:76px;border-radius:50%;display:grid;place-items:center;background:var(--brand-soft);color:var(--brand)}
+.m-btns{display:flex;gap:8px;flex-wrap:wrap;width:100%}.m-btns .btn{flex:1;justify-content:center}
+.m-callcard{padding:16px;display:grid;gap:12px}
+.m-call-who{display:flex;align-items:center;gap:12px}
+.m-call-who h2{margin:0;font-size:20px}
+.m-callcard .call-timer{font-size:20px}
+.m-controls .row{flex-wrap:wrap;gap:6px}
+.m-controls .btn{flex:1 1 30%;justify-content:center;min-height:44px}
+.m-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.m-results .result-btn{padding:14px 8px;font-size:14px}
+.m-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.m-me{display:flex;align-items:center;gap:14px}.m-me div{display:grid;gap:2px}
+.m-tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(5,1fr);background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+.m-tabs a{display:grid;justify-items:center;gap:2px;padding:8px 0 6px;font-size:11px;font-weight:600;color:var(--muted);text-decoration:none}
+.m-tabs a.on{color:var(--brand)}
+.m-tab-ic{position:relative}
+.m-live{position:absolute;top:-2px;right:-6px;width:9px;height:9px;border-radius:50%;background:var(--accent);animation:pulse 1.1s infinite}
+.m-mini{position:fixed;left:8px;right:8px;bottom:calc(64px + env(safe-area-inset-bottom,0px));z-index:31;display:flex;align-items:center;gap:6px;background:var(--brand);color:var(--on-brand);border-radius:14px;padding:6px 6px 6px 12px;box-shadow:var(--shadow)}
+.m-mini-who{flex:1;display:flex;align-items:center;gap:10px;border:0;background:none;color:inherit;font:inherit;text-align:left;min-width:0;padding:4px 0}
+.m-mini-who .grow{display:grid;min-width:0}.m-mini-who small{opacity:.85;font-size:12px}
+.m-mini .icon-btn{background:rgba(255,255,255,.16);color:inherit}
+.m-app .reminder{top:calc(70px + env(safe-area-inset-top,0px));left:12px;right:12px;width:auto}
+.m-app .reminder .btn{flex:1;justify-content:center;min-height:48px}
+body:has(.m-app) #toasts{bottom:calc(140px + env(safe-area-inset-bottom,0px))}
+.m-app .drawer{left:0;width:100%;max-width:100vw;overflow-x:hidden}
+.m-app .drawer-h,.m-app .drawer-b{padding-left:14px;padding-right:14px}
+.m-app .drawer-h>*,.m-app .drawer-b>*{min-width:0;max-width:100%}
+.m-app .drawer-h{position:relative}
+.m-app .drawer-h .who{min-width:0;flex:1}
+.m-app .drawer-h .who>div{min-width:0}
+.m-app .drawer-h .who h2{font-size:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m-app .drawer-h .who .muted{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m-app .quick-links{position:static}
+.m-app .quick-links .pop{left:14px;right:14px;width:auto;top:auto}
+.m-app .owner-note{overflow-wrap:anywhere}
+.m-app .drawer .btn{min-height:40px}
+.m-app .drawer-h .row{flex-wrap:wrap}
+.m-app .modal{width:calc(100% - 20px);max-height:calc(100dvh - 40px)}
+.m-app .input,.m-app select,.m-app textarea{font-size:16px}
