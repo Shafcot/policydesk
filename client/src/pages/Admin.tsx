@@ -156,7 +156,7 @@ function UserModal({ user, onClose, onInvited }: { user: User | null; onClose: (
 /* ============ Settings ============ */
 
 type Settings = {
-  assignRule: 'round_robin' | 'availability' | 'line'; skipOffline: boolean; skipAtLimit: boolean;
+  assignRule: 'none' | 'round_robin' | 'availability' | 'line'; skipOffline: boolean; skipAtLimit: boolean;
   attemptsDay1: number; attemptsPerDay: number; maxAttempts: number; retryHours: number; dialerDelaySec: number; voicemailDrop: string; business: { legalName: string; address: string; phone: string; email: string; website: string }; hiddenFromReports: string[]; requoteMonths: number; autoRequote: boolean; autoRecycle: boolean;
   teamTarget: number; teamTargetVisible: boolean; businessDays: string[]; businessOpen: string; businessClose: string; timezone: string;
   reviewLinks: { google: string; facebook: string; yelp: string }; optOutKeywords: string[];
@@ -199,10 +199,10 @@ export function SettingsPage() {
         <section className="panel"><div className="panel-b set-sec" style={{ paddingTop: 18 }}>
           {tab === 'assignment' && <>
             <h2>Lead assignment</h2>
-            <div className="field"><label>Auto-assign new leads by</label><div className="seg">{([['round_robin', 'Round robin'], ['availability', 'Availability'], ['line', 'Line of insurance']] as const).map(([k, n]) => <button key={k} className={s.assignRule === k ? 'on' : ''} onClick={() => set('assignRule', k)}>{n}</button>)}</div></div>
+            <div className="field"><label>Assign new leads</label><div className="seg">{([['none', 'Don’t auto-assign'], ['round_robin', 'Round robin'], ['availability', 'Availability'], ['line', 'Line of insurance']] as const).map(([k, n]) => <button key={k} className={s.assignRule === k ? 'on' : ''} onClick={() => set('assignRule', k)}>{n}</button>)}</div></div>
             <label className="check"><input type="checkbox" checked={s.skipOffline} onChange={(e) => set('skipOffline', e.target.checked)} />Skip agents who are offline</label>
             <label className="check"><input type="checkbox" checked={s.skipAtLimit} onChange={(e) => set('skipAtLimit', e.target.checked)} />Skip agents at their daily call limit</label>
-            <p className="help">No match → the lead stays unassigned in intake and you’re notified.</p>
+            <p className="help">{s.assignRule === 'none' ? 'New leads arrive unassigned. Anyone can open a lead and click Assign to me, and admins can assign it to a teammate. Unassigned leads are still in everyone’s dialer queue.' : 'No match → the lead stays unassigned in intake and you’re notified.'}</p>
           </>}
           {tab === 'calls' && <><h2>Call schedule</h2><div className="form-grid">{num('attemptsDay1', 'Attempts on day 1')}{num('attemptsPerDay', 'Attempts per day after')}{num('maxAttempts', 'Max attempts before Recycled')}{num('retryHours', 'Hours between retries')}{num('dialerDelaySec', 'Seconds between power-dialer calls')}</div><p className="help">Per-agent min/max calls per day are set in Users.</p>
             <h2 style={{ marginTop: 18 }}>Voicemail message</h2>

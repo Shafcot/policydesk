@@ -645,3 +645,5 @@ html{background:var(--bg)}
 .quick-links .pop .li:hover:not(:disabled){background:var(--hover, rgba(37,99,235,.08))}
 .quick-links .pop .li:disabled{opacity:.45;cursor:not-allowed}
 .quick-links .ql-addr{display:block;padding:8px 16px 6px;border-top:1px solid var(--line);margin-top:4px;line-height:1.35}
+.report-range{gap:6px;align-items:center;flex-wrap:nowrap}
+.report-range .input{width:auto;min-width:140px}

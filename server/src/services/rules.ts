@@ -64,6 +64,7 @@ export async function callsTodayByUser(agencyId: string, x: Exec = db): Promise<
  */
 export async function pickAgent(lead: Pick<Lead, 'agencyId' | 'line'>, x: Exec = db): Promise<User | null> {
   const st = await getSettings(lead.agencyId, x);
+  if (st.assignRule === 'none') return null; // leads stay unassigned until someone takes them
   let pool = await x.query.users.findMany({ where: and(eq(users.agencyId, lead.agencyId), eq(users.role, 'agent'), eq(users.active, true)) });
   pool = pool.filter((u) => !u.inviteToken);
   if (st.skipOffline) pool = pool.filter((u) => u.status !== 'offline');

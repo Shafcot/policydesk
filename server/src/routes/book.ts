@@ -9,7 +9,7 @@ import { ah, badRequest, notFound } from '../lib/http.js';
 import { isManager, type AuthedRequest } from '../middleware/auth.js';
 import { getSettings } from '../services/rules.js';
 import { insertReturning } from '../db/helpers.js';
-import { targetPeriod } from '../services/hours.js';
+import { targetPeriod, zonedToUtc } from '../services/hours.js';
 import { salesTeam } from '../services/scope.js';
 
 export const bookRouter = Router();
@@ -195,14 +195,31 @@ bookRouter.get('/targets', ah<AuthedRequest>(async (req, res) => {
 /* ---------- reports ---------- */
 
 bookRouter.get('/reports', ah<AuthedRequest>(async (req, res) => {
-  const { months, agent } = z.object({ months: z.coerce.number().int().min(1).max(24).default(6), agent: z.string().uuid().optional() }).parse(req.query);
+  const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+  const { months, agent, from: fromDay, to: toDay } = z.object({
+    months: z.coerce.number().int().min(1).max(24).default(6), agent: z.string().uuid().optional(),
+    /** A date range (agency time, both days included): Today, or Custom dates. Overrides `months`. */
+    from: day.optional(), to: day.optional(),
+  }).parse(req.query);
   const agentId = isManager(req.user) ? agent : req.user.id;
   const st = await getSettings(req.user.agencyId);
-  // Months are the agency's target months (e.g. 20th → 19th).
-  const periods = Array.from({ length: months }, (_, i) => targetPeriod(st, new Date(), i - months + 1));
-  const from = periods[0].start;
-  const sWhere = and(eq(sales.agencyId, req.user.agencyId), gte(sales.soldAt, from), ...(agentId ? [eq(sales.agentId, agentId)] : []));
-  const lWhere = and(eq(leads.agencyId, req.user.agencyId), gte(leads.createdAt, from), ...(agentId ? [eq(leads.agentId, agentId)] : []));
+  let from: Date, until: Date, periods: ReturnType<typeof targetPeriod>[];
+  if (fromDay) {
+    const [fy, fm, fd] = fromDay.split('-').map(Number), [ty, tm, td] = (toDay ?? fromDay).split('-').map(Number);
+    from = zonedToUtc(fy, fm, fd, 0, 0, st.timezone);
+    until = zonedToUtc(ty, tm, td + 1, 0, 0, st.timezone);
+    if (+until <= +from) throw badRequest('The end date must be on or after the start date');
+    if (+until - +from > 800 * 86400e3) throw badRequest('Pick a range of two years or less');
+    // The target months the range touches, for the production chart.
+    periods = [];
+    for (let i = -30; i <= 1; i++) { const p = targetPeriod(st, new Date(), i); if (p.end > from && p.start < until) periods.push(p); }
+  } else {
+    // Months are the agency's target months (e.g. 20th → 19th).
+    periods = Array.from({ length: months }, (_, i) => targetPeriod(st, new Date(), i - months + 1));
+    from = periods[0].start; until = periods[periods.length - 1].end;
+  }
+  const sWhere = and(eq(sales.agencyId, req.user.agencyId), gte(sales.soldAt, from), lt(sales.soldAt, until), ...(agentId ? [eq(sales.agentId, agentId)] : []));
+  const lWhere = and(eq(leads.agencyId, req.user.agencyId), gte(leads.createdAt, from), lt(leads.createdAt, until), ...(agentId ? [eq(leads.agentId, agentId)] : []));
 
   const [byAgent, bySource, byCarrier, byMonth, leadsBySource, perfCalls, leadsByAgent, sources] = await Promise.all([
     db.select({ agentId: sales.agentId, total: sql<number>`cast(sum(${sales.premium}) as double)`, n: sql<number>`count(*)`,
@@ -217,7 +234,7 @@ bookRouter.get('/reports', ah<AuthedRequest>(async (req, res) => {
       contacts: sql<number>`cast(coalesce(sum(case when ${calls.result} not in (${sql.join(NOT_REACHED.map((r) => sql`${r}`), sql`, `)}) then 1 else 0 end),0) as signed)`,
       quotes: sql<number>`cast(coalesce(sum(case when ${calls.result} = 'quoted' then 1 else 0 end),0) as signed)`,
       talk: sql<number>`cast(coalesce(sum(${calls.durationSec}),0) as signed)`,
-    }).from(calls).innerJoin(leads, eq(calls.leadId, leads.id)).where(and(eq(leads.agencyId, req.user.agencyId), gte(calls.startedAt, from), ...(agentId ? [eq(calls.userId, agentId)] : []))).groupBy(calls.userId),
+    }).from(calls).innerJoin(leads, eq(calls.leadId, leads.id)).where(and(eq(leads.agencyId, req.user.agencyId), gte(calls.startedAt, from), lt(calls.startedAt, until), ...(agentId ? [eq(calls.userId, agentId)] : []))).groupBy(calls.userId),
     db.select({ agentId: leads.agentId, n: sql<number>`count(*)`, won: sql<number>`cast(coalesce(sum(case when ${leads.stage} = 'won' then 1 else 0 end),0) as signed)` }).from(leads).where(lWhere).groupBy(leads.agentId),
     db.select().from(leadSources).where(eq(leadSources.agencyId, req.user.agencyId)),
   ]);
@@ -226,7 +243,7 @@ bookRouter.get('/reports', ah<AuthedRequest>(async (req, res) => {
 
 
   res.json({
-    from: from.toISOString(),
+    from: from.toISOString(), to: until.toISOString(),
     production: periods.map((p) => ({ month: p.key, label: p.label, premium: byMonth.filter((r) => r.soldAt >= p.start && r.soldAt < p.end).reduce((t, r) => t + Number(r.premium), 0) })),
     bySource: bySource.filter((r) => !sources.some((s) => s.hidden && s.name === r.key)).map((r) => ({ name: r.key ?? 'Unknown', premium: Number(r.total), sold: r.n })).sort((a, b) => b.premium - a.premium),
     byCarrier: byCarrier.map((r) => ({ name: r.key, premium: Number(r.total), sold: r.n })).sort((a, b) => b.premium - a.premium),
