@@ -194,6 +194,16 @@ integrationsRouter.post('/admin/integrations/test/:group', requireAdmin, ah<Auth
       const j = (await r.json()) as { name?: string; error?: { message: string } };
       return j.name ? ok(`Page token works for "${j.name}".`) : fail(j.error?.message ?? 'Facebook rejected the token.');
     }
+    if (g === 'metaads') {
+      const f = cfg.facebook();
+      if (!f.adAccountId) return fail('Add the ad account ID first.');
+      if (!f.adsToken && !f.pageToken) return fail('Add the access token first.');
+      const r = await fetch(`https://graph.facebook.com/${f.graphVersion}/act_${f.adAccountId}?fields=name,currency,timezone_name,account_status&access_token=${encodeURIComponent(f.adsToken || f.pageToken)}`);
+      const j = (await r.json()) as { name?: string; currency?: string; timezone_name?: string; error?: { message: string } };
+      if (!j.name) return fail(j.error?.message ?? 'Meta rejected the token or ad account.');
+      const { metaSyncSoon } = await import('../integrations/metaAds.js'); metaSyncSoon();
+      return ok(`Connected to ad account "${j.name}" (${j.currency}, ${j.timezone_name}). Results appear on the Meta Ads page within a few minutes.`);
+    }
     if (g === 'microsoft') {
       if (!enabled.outlook()) return fail('Fill in all three Microsoft fields first.');
       return ok(await testOutlook(req.user.calendarEmail || req.user.email));

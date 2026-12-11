@@ -67,8 +67,30 @@ const EXTRA_COLUMNS: [table: string, column: string, ddl: string][] = [
   ['leads', 'sms_consent', 'tinyint(1) NULL'],
   ['appointments', 'remind_customer', 'tinyint(1) NOT NULL DEFAULT 1'],
   ['lead_sources', 'hidden', 'tinyint(1) NOT NULL DEFAULT 0'],
+  ['leads', 'meta_campaign_id', 'varchar(40) NULL'],
+  ['leads', 'meta_campaign_name', 'varchar(255) NULL'],
+  ['leads', 'meta_adset_id', 'varchar(40) NULL'],
+  ['leads', 'meta_ad_id', 'varchar(40) NULL'],
+  ['leads', 'meta_ad_name', 'varchar(255) NULL'],
+];
+
+/** Tables added after the last migration file (same reason as EXTRA_COLUMNS). */
+const EXTRA_TABLES = [
+  `CREATE TABLE IF NOT EXISTS meta_ad_stats (
+    agency_id varchar(36) NOT NULL, day date NOT NULL, ad_id varchar(40) NOT NULL,
+    ad_name varchar(255) NULL, adset_id varchar(40) NULL, adset_name varchar(255) NULL, campaign_id varchar(40) NULL, campaign_name varchar(255) NULL,
+    spend decimal(12,2) NOT NULL DEFAULT 0, impressions int NOT NULL DEFAULT 0, reach int NOT NULL DEFAULT 0, clicks int NOT NULL DEFAULT 0, leads int NOT NULL DEFAULT 0,
+    updated_at datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (agency_id, day, ad_id), KEY meta_ad_stats_campaign (agency_id, campaign_id)
+  ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS meta_campaigns (
+    agency_id varchar(36) NOT NULL, campaign_id varchar(40) NOT NULL, name varchar(255) NULL, status varchar(30) NULL, effective_status varchar(40) NULL,
+    objective varchar(60) NULL, daily_budget decimal(12,2) NULL, lifetime_budget decimal(12,2) NULL, updated_at datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (agency_id, campaign_id)
+  ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ];
 async function ensureColumns() {
+  for (const ddl of EXTRA_TABLES) await pool.query(ddl);
   for (const [table, column, ddl] of EXTRA_COLUMNS) {
     const [rows] = await pool.query('SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', [table, column]) as unknown as [unknown[]];
     if (!rows.length) await pool.query(`ALTER TABLE \`${table}\` ADD \`${column}\` ${ddl}`);

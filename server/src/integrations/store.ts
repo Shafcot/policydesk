@@ -69,6 +69,10 @@ export const GROUPS: Group[] = [
     { key: 'FACEBOOK_PAGE_ACCESS_TOKEN', label: 'Page access token', secret: true },
     { key: 'FACEBOOK_GRAPH_VERSION', label: 'Graph API version', placeholder: 'v21.0' },
   ] },
+  { id: 'metaads', name: 'Meta Ads reporting', about: 'Read-only: shows spend, clicks, leads and cost per lead from your ad account on the Meta Ads page. In Meta Business Settings, create a system user, give it View access to the ad account, and generate a token with the ads_read permission. Bliss never changes your ads.', fields: [
+    { key: 'META_AD_ACCOUNT_ID', label: 'Ad account ID', placeholder: 'act_1234567890' },
+    { key: 'META_ADS_TOKEN', label: 'Access token (ads_read)', secret: true },
+  ] },
   { id: 'microsoft', name: 'Outlook / Microsoft 365 calendar', about: 'In the Microsoft Entra admin center, register an app, add the Microsoft Graph application permission Calendars.ReadWrite and grant admin consent, then create a client secret. CRM appointments then appear in each user’s Outlook calendar, and Outlook busy times block booking.', fields: [
     { key: 'MS_TENANT_ID', label: 'Directory (tenant) ID' },
     { key: 'MS_CLIENT_ID', label: 'Application (client) ID' },
