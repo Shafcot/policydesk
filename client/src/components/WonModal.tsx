@@ -3,7 +3,8 @@ import { celebrateSale } from './Celebration';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
 import { LINES, fullName, type Lead } from '../lib/domain';
-import { useLookups } from '../lib/hooks';
+import { useLookups, useTeam } from '../lib/hooks';
+import { useMe } from '../lib/auth';
 import { useToast } from '../lib/toast';
 import { Modal } from './ui';
 
@@ -18,10 +19,14 @@ export function WonModal({ lead, onClose }: { lead: Lead; onClose: () => void })
   });
   const [f, setF] = useState(() => blank(lead.line, String(lead.quotePremium ?? '')));
   const [err, setErr] = useState('');
+  const { me } = useMe();
+  const team = useTeam();
+  // The sale counts for whoever made it: the person marking it won, unless they pick a teammate.
+  const [soldBy, setSoldBy] = useState(me.id);
   // Already a customer (or one policy saved here): further policies are added to the same customer, each its own sale.
   const [added, setAdded] = useState(lead.stage === 'won' ? 1 : 0);
   const save = useMutation({
-    mutationFn: (_more: boolean) => api(`/leads/${lead.id}/won`, { method: 'POST', json: { ...f, carrier: f.carrier || lookups.data?.carriers[0], premium: Number(f.premium) } }),
+    mutationFn: (_more: boolean) => api(`/leads/${lead.id}/won`, { method: 'POST', json: { ...f, carrier: f.carrier || lookups.data?.carriers[0], premium: Number(f.premium), soldById: soldBy } }),
     onSuccess: (_r, more) => {
       celebrateSale();
       ['leads', 'lead', 'dashboard', 'notifications', 'customers', 'customer', 'policies', 'sales'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
@@ -41,6 +46,7 @@ export function WonModal({ lead, onClose }: { lead: Lead; onClose: () => void })
         ? `${fullName(lead)} is a customer${added > 1 ? ` with ${added} policies saved here` : ''}. This policy is added to them and counts as its own sale.`
         : `${fullName(lead)} becomes a customer with their full history. The sale is added to the ledger and a review request goes out. Selling more than one policy? Use “Save & add another policy”.`}</p>
       <div className="form-grid">
+        <div className="field"><label htmlFor="w-by">Sold by</label><select id="w-by" className="input" value={soldBy} onChange={(e) => setSoldBy(e.target.value)}>{[...(team.data ?? [])].filter((u) => u.active !== false || u.id === me.id).sort((a, b) => a.name.localeCompare(b.name)).map((u) => <option key={u.id} value={u.id}>{u.name}{u.id === me.id ? ' (me)' : ''}</option>)}{!(team.data ?? []).some((u) => u.id === me.id) && <option value={me.id}>{me.name} (me)</option>}</select></div>
         <div className="field"><label htmlFor="w-carrier">Carrier</label><select id="w-carrier" className="input" value={f.carrier} onChange={(e) => setF({ ...f, carrier: e.target.value })}>{(lookups.data?.carriers ?? []).map((c) => <option key={c}>{c}</option>)}</select></div>
         <div className="field"><label htmlFor="w-line">Line</label><select id="w-line" className="input" value={f.line} onChange={(e) => setF({ ...f, line: e.target.value })}>{LINES.map((l) => <option key={l}>{l}</option>)}</select></div>
         <div className="field"><label htmlFor="w-prem">Annual premium ($)</label><input id="w-prem" className="input num" type="number" min="1" value={f.premium} onChange={(e) => setF({ ...f, premium: e.target.value })} /></div>

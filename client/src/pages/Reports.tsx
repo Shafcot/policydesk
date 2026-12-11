@@ -35,22 +35,38 @@ function HBars({ rows, onClick }: { rows: { name: string; value: number; color?:
 /** A target month is named for the month it ends in: "Nov 20 – Dec 19" is December. */
 const endMonth = (label: string) => { const m = label.split(' – ')[1]?.split(' ')[0] ?? ''; const full: Record<string, string> = { Jan: 'January', Feb: 'February', Mar: 'March', Apr: 'April', May: 'May', Jun: 'June', Jul: 'July', Aug: 'August', Sep: 'September', Oct: 'October', Nov: 'November', Dec: 'December' }; return full[m] ?? m; };
 
+/** Dates as YYYY-MM-DD in the browser's time zone (the agency's office). */
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const todayIso = () => isoDay(new Date());
+const monthStartIso = () => { const d = new Date(); d.setDate(1); return isoDay(d); };
+
 export function Reports() {
   const { isAdmin } = useMe();
-  const [months, setMonths] = useState(6);
+  // Period: Today, a number of target months, or custom dates.
+  const [period, setPeriod] = useState<'today' | 'custom' | number>(6);
+  const [custom, setCustom] = useState(() => ({ from: monthStartIso(), to: todayIso() }));
   const [drill, setDrill] = useState<string | null>(null);
-  const { data } = useQuery({ queryKey: ['reports', months], queryFn: () => api<Report>(`/reports?months=${months}`) });
+  const range = period === 'today' ? `from=${todayIso()}&to=${todayIso()}` : period === 'custom' ? `from=${custom.from}&to=${custom.to}` : `months=${period}`;
+  const badRange = period === 'custom' && (!custom.from || !custom.to || custom.to < custom.from);
+  const { data, error } = useQuery({ queryKey: ['reports', range], queryFn: () => api<Report>(`/reports?${range}`), enabled: !badRange });
   const canPrint = (() => { try { return window.self === window.top; } catch { return false; } })();
 
   const head = (
     <PageHead title="Reports" sub={isAdmin ? 'Click an agent to drill down: agency → agent → lead.' : 'Your performance.'}
       actions={<>
-        <div className="seg">{[[1, 'This month'], [3, '3 months'], [6, '6 months'], [12, '12 months']].map(([v, n]) => <button key={v} className={months === v ? 'on' : ''} onClick={() => setMonths(v as number)}>{n}</button>)}</div>
+        <div className="seg">{([['today', 'Today'], [1, 'This month'], [3, '3 months'], [6, '6 months'], [12, '12 months'], ['custom', 'Custom']] as const).map(([v, n]) => <button key={v} className={period === v ? 'on' : ''} onClick={() => setPeriod(v)}>{n}</button>)}</div>
+        {period === 'custom' && <div className="row report-range">
+          <input className="input" type="date" aria-label="From" value={custom.from} max={custom.to || undefined} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
+          <span className="muted">to</span>
+          <input className="input" type="date" aria-label="To" value={custom.to} min={custom.from || undefined} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
+        </div>}
         {canPrint && <button className="btn" onClick={() => window.print()}><Icon name="print" className="sm" />Print</button>}
       </>} />
   );
+  if (badRange) return <>{head}<p className="muted">Pick a start date and an end date on or after it.</p></>;
+  if (error) return <>{head}<p className="muted">{error instanceof Error ? error.message : 'Couldn’t load the report'}</p></>;
   if (!data) return <>{head}<Loading /></>;
-  if (drill && isAdmin) return <>{head}<Drill agentId={drill} months={months} name={data.agents.find((a) => a.id === drill)?.name ?? ''} onBack={() => setDrill(null)} /></>;
+  if (drill && isAdmin) return <>{head}<Drill agentId={drill} range={range} name={data.agents.find((a) => a.id === drill)?.name ?? ''} onBack={() => setDrill(null)} /></>;
 
   const pmax = Math.max(1, ...data.production.map((p) => p.premium));
   const csv = (name: string, rows: (string | number | null)[][]) => <button className="btn sm ghost no-print" onClick={() => downloadCsv(`report-${name}.csv`, rows)}><Icon name="download" className="sm" />CSV</button>;
@@ -87,10 +103,10 @@ export function Reports() {
   );
 }
 
-function Drill({ agentId, name, months, onBack }: { agentId: string; name: string; months: number; onBack: () => void }) {
+function Drill({ agentId, name, range, onBack }: { agentId: string; name: string; range: string; onBack: () => void }) {
   const openLead = useOpenLead();
   const leads = useQuery({ queryKey: ['leads', 'drill', agentId], queryFn: () => api<Lead[]>(`/leads${qs({ agent: agentId, limit: 500 })}`) });
-  const rep = useQuery({ queryKey: ['reports', months, agentId], queryFn: () => api<Report>(`/reports?months=${months}&agent=${agentId}`) });
+  const rep = useQuery({ queryKey: ['reports', range, agentId], queryFn: () => api<Report>(`/reports?${range}&agent=${agentId}`) });
   const a = rep.data?.agents[0];
   return (
     <>

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { customers, leadSources, notes, notifications, policies, sales, users } from '../db/schema.js';
+import { customers, leads, leadSources, notes, notifications, policies, sales, users } from '../db/schema.js';
 import { sendTeamEmail } from '../services/mailer.js';
 import { env } from '../config.js';
 import { gte } from 'drizzle-orm';
@@ -41,7 +41,15 @@ wonRouter.post('/:id/won', ah<AuthedRequest>(async (req, res) => {
     premium: z.number().positive().max(10_000_000, 'Premium looks too large'),
     policyNumber: z.string().min(1).max(60),
     effectiveDate: z.string().date(),
+    /** Who made the sale; defaults to the person marking it won. The sale and commission credit go to them. */
+    soldById: z.string().uuid().optional(),
   }).parse(req.body);
+  let seller = { id: req.user.id, name: req.user.name };
+  if (body.soldById && body.soldById !== req.user.id) {
+    const u = await db.query.users.findFirst({ where: and(eq(users.id, body.soldById), eq(users.agencyId, req.user.agencyId)) });
+    if (!u) throw badRequest('That teammate wasn’t found');
+    seller = { id: u.id, name: u.name };
+  }
   // A won lead can take more policies (e.g. Home after Auto): each is added to the same customer and counts as its own sale.
   const another = lead.stage === 'won';
   const effective = new Date(`${body.effectiveDate}T12:00:00`);
@@ -50,18 +58,20 @@ wonRouter.post('/:id/won', ah<AuthedRequest>(async (req, res) => {
     let cust = await tx.query.customers.findFirst({ where: eq(customers.leadId, lead.id) });
     if (!cust) {
       [cust] = await insertReturning(tx, customers, {
-        agencyId: lead.agencyId, leadId: lead.id, agentId: lead.agentId ?? req.user.id, name: `${lead.firstName} ${lead.lastName}`,
+        agencyId: lead.agencyId, leadId: lead.id, agentId: seller.id, name: `${lead.firstName} ${lead.lastName}`,
         company: lead.company, phone: lead.phone, email: lead.email, type: lead.type, dob: lead.custom.dob ?? null, source: lead.source,
       });
     }
     const [policy] = await insertReturning(tx, policies, {
-      customerId: cust.id, agentId: cust.agentId, policyNumber: body.policyNumber, carrier: body.carrier, line: body.line,
+      customerId: cust.id, agentId: seller.id, policyNumber: body.policyNumber, carrier: body.carrier, line: body.line,
       premium: body.premium, effectiveDate: effective, renewalDate: renewal,
     });
     await tx.insert(sales).values({
-      agencyId: lead.agencyId, customerId: cust.id, policyId: policy.id, agentId: cust.agentId, carrier: body.carrier,
+      agencyId: lead.agencyId, customerId: cust.id, policyId: policy.id, agentId: seller.id, carrier: body.carrier,
       line: body.line, source: lead.source, premium: body.premium, soldAt: new Date(),
     });
+    // An unassigned lead becomes the seller's.
+    if (!lead.agentId) await tx.update(leads).set({ agentId: seller.id }).where(eq(leads.id, lead.id));
     if (another) await tx.insert(notes).values({ leadId: lead.id, userId: req.user.id, body: `Another policy added: ${body.line} with ${body.carrier}, $${body.premium.toLocaleString('en-US')}/yr (policy ${body.policyNumber})` });
     else await setStage(tx, lead, 'won', { id: req.user.id, name: req.user.name }, 'policy created');
     // The review request and other "won" automations run once, on the first policy.
@@ -70,7 +80,7 @@ wonRouter.post('/:id/won', ah<AuthedRequest>(async (req, res) => {
     return { customer: cust, policy };
   });
   res.status(201).json(result);
-  void announceSale(lead.agencyId, result.policy.agentId ?? req.user.id, req.user.name, { line: body.line, carrier: body.carrier, premium: body.premium, customer: result.customer.name })
+  void announceSale(lead.agencyId, seller.id, req.user.name, { line: body.line, carrier: body.carrier, premium: body.premium, customer: result.customer.name })
     .catch((e) => console.error('sale email failed', e));
 }));
 
