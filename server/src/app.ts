@@ -21,6 +21,7 @@ import { publicRouter } from './routes/public.js';
 import { legalRouter } from './routes/legal.js';
 import { webhooks } from './integrations/webhooks.js';
 import { integrationsRouter, mediaRouter } from './routes/integrations.js';
+import { propertyLinkRouter } from './routes/propertyLink.js';
 import { numbersRouter } from './routes/numbers.js';
 import { metaAdsRouter } from './routes/metaAds.js';
 import { sleeping, touch } from './services/activity.js';
@@ -78,6 +79,7 @@ export function createApp() {
   app.use('/api', integrationsRouter);
   app.use('/api', numbersRouter);
   app.use('/api', metaAdsRouter);
+  app.use('/api', propertyLinkRouter);
   app.use('/api', callsRouter);
   app.use('/api', transferRouter);
   app.use('/api', ringcentralRouter);

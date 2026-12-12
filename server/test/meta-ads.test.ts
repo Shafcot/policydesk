@@ -8,6 +8,7 @@ import { backfillLeadCampaigns, leadCount, syncMetaAds } from '../src/integratio
 import { ADMIN, MAYA, as } from './helpers.js';
 
 const today = new Date().toISOString().slice(0, 10);
+const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
 const fakeGraph = (async (url: string) => {
   const u = new URL(url);
   expect(u.searchParams.get('access_token')).toBe('test-token');
@@ -47,7 +48,7 @@ describe('Meta Ads', () => {
     expect((await agent.post(`/api/leads/${a.id}/won`, { carrier: 'Farmers', line: 'Home', premium: 1500, policyNumber: 'FB-1', effectiveDate: today })).status).toBe(201);
 
     const admin = await as(ADMIN);
-    const r = await admin.get(`/api/meta-ads?from=${today}&to=${today}`);
+    const r = await admin.get(`/api/meta-ads?from=${yesterday}&to=${today}`);
     expect(r.status).toBe(200);
     expect(r.body.connected).toBe(true);
     expect(r.body.totals).toMatchObject({ spend: 200, clicks: 300, leads: 14 });
