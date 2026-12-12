@@ -18,11 +18,12 @@ const enc = encodeURIComponent;
 /** Google's "I'm Feeling Lucky": opens the top result for that site directly. */
 const lucky = (addr: string, site: string) => `https://www.google.com/search?btnI=1&q=${enc(`${addr} site:${site}`)}`;
 
-export const PROPERTY_LINKS: { label: string; url: (addr: string) => string }[] = [
+/** `find`: Bliss looks the listing up first so the page opens directly (no Google "Redirect Notice"); `url` is the fallback. */
+export const PROPERTY_LINKS: { label: string; url: (addr: string) => string; find?: 'redfin' | 'realtor' }[] = [
   { label: 'Property Lookup - Google Maps', url: (a) => `https://www.google.com/maps/search/?api=1&query=${enc(a)}` },
-  { label: 'Property Lookup - Redfin', url: (a) => lucky(a, 'redfin.com') },
+  { label: 'Property Lookup - Redfin', url: (a) => lucky(a, 'redfin.com'), find: 'redfin' },
   { label: 'Zillow Property Lookup', url: (a) => `https://www.zillow.com/homes/${enc(a.replace(/\s+/g, '-'))}_rb/` },
-  { label: 'realtor.com', url: (a) => lucky(a, 'realtor.com') },
+  { label: 'realtor.com', url: (a) => lucky(a, 'realtor.com'), find: 'realtor' },
 ];
 
 /** "Quick links" menu on the lead card: start a Farmers quote and look the property up on Google Maps, Redfin, Zillow or realtor.com. */
@@ -53,7 +54,20 @@ export function QuickLinks({ lead }: { lead: LeadDetail }) {
     onError: (e) => toast(e instanceof Error ? e.message : 'Could not start the quote', 'alert'),
   });
 
-  const openLink = (url: string) => { window.open(url, '_blank', 'noopener,noreferrer'); setOpen(false); };
+  const openLink = (p: (typeof PROPERTY_LINKS)[number]) => {
+    setOpen(false);
+    const fallback = p.url(addr);
+    if (!p.find) { window.open(fallback, '_blank', 'noopener,noreferrer'); return; }
+    // Open the tab now (browsers block tabs opened after a wait), then send it to the listing once Bliss finds it.
+    const w = window.open('', '_blank');
+    if (!w) { window.open(fallback, '_blank', 'noopener,noreferrer'); return; }
+    w.opener = null;
+    w.document.title = 'Opening…';
+    w.document.body.innerHTML = '<p style="font:15px system-ui,sans-serif;padding:24px;color:#53678A">Opening the property page…</p>';
+    api<{ url: string | null }>(`/property-link?site=${p.find}&addr=${enc(addr)}`)
+      .then((r) => { w.location.replace(r.url || fallback); })
+      .catch(() => { w.location.replace(fallback); });
+  };
 
   return (
     <div className="quick-links" ref={ref}>
@@ -62,7 +76,7 @@ export function QuickLinks({ lead }: { lead: LeadDetail }) {
         <div className="pop" role="menu">
           <button className="li" role="menuitem" disabled={farmers.isPending} onClick={() => { farmers.mutate(); setOpen(false); }}>Start Farmers Quote</button>
           {PROPERTY_LINKS.map((p) => (
-            <button key={p.label} className="li" role="menuitem" disabled={!addr} onClick={() => openLink(p.url(addr))}>{p.label}</button>
+            <button key={p.label} className="li" role="menuitem" disabled={!addr} onClick={() => openLink(p)}>{p.label}</button>
           ))}
           <small className="muted ql-addr">{addr ? <>Looks up: {addr}</> : 'No address on file. Add the street address under Location address to use the property lookups.'}</small>
         </div>
