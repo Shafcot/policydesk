@@ -15,8 +15,8 @@ export function leadAddress(l: Pick<LeadDetail, 'custom'>): string {
 }
 
 const enc = encodeURIComponent;
-/** Google's "I'm Feeling Lucky": opens the top result for that site directly. */
-const lucky = (addr: string, site: string) => `https://www.google.com/search?btnI=1&q=${enc(`${addr} site:${site}`)}`;
+/** DuckDuckGo's "I'm feeling ducky": jumps straight to the top result for that site (Google's version stops on a "Redirect Notice" page). */
+const lucky = (addr: string, site: string) => `https://duckduckgo.com/?q=${enc(`!ducky ${addr} site:${site}`)}`;
 
 /** `find`: Bliss looks the listing up first so the page opens directly (no Google "Redirect Notice"); `url` is the fallback. */
 export const PROPERTY_LINKS: { label: string; url: (addr: string) => string; find?: 'redfin' | 'realtor' }[] = [
