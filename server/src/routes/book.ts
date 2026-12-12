@@ -12,6 +12,9 @@ import { insertReturning } from '../db/helpers.js';
 import { targetPeriod, zonedToUtc } from '../services/hours.js';
 import { salesTeam } from '../services/scope.js';
 
+/** ROI counts the agency's 10% of sales revenue (its commission), not the full premium. */
+const ROI_SHARE = 0.1;
+
 export const bookRouter = Router();
 
 const custScope = (r: AuthedRequest): SQL => isManager(r.user)
@@ -250,7 +253,7 @@ bookRouter.get('/reports', ah<AuthedRequest>(async (req, res) => {
     roi: sources.filter((s) => !s.hidden).map((s) => {
       const l = leadsBySource.find((x) => x.key === s.name); const rev = Number(bySource.find((x) => x.key === s.name)?.total ?? 0);
       const leadsN = l?.n ?? 0; const cost = leadsN * s.costPerLead;
-      return { name: s.name, vendor: s.isVendor, leads: leadsN, badLeads: Number(l?.bad ?? 0), goodLeads: leadsN - Number(l?.bad ?? 0), costPerLead: s.costPerLead, cost, won: l?.won ?? 0, conversion: leadsN ? Math.round(((l?.won ?? 0) / leadsN) * 100) : 0, revenue: rev, roi: cost ? Math.round(((rev - cost) / cost) * 100) : null };
+      return { name: s.name, vendor: s.isVendor, leads: leadsN, badLeads: Number(l?.bad ?? 0), goodLeads: leadsN - Number(l?.bad ?? 0), costPerLead: s.costPerLead, cost, won: l?.won ?? 0, conversion: leadsN ? Math.round(((l?.won ?? 0) / leadsN) * 100) : 0, revenue: rev, roi: cost ? Math.round(((rev * ROI_SHARE - cost) / cost) * 100) : null };
     }),
     agents: scopedTeam.map((u) => {
       const s = byAgent.find((x) => x.agentId === u.id); const c = perfCalls.find((x) => x.userId === u.id); const l = leadsByAgent.find((x) => x.agentId === u.id);
