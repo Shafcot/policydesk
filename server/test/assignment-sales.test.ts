@@ -2,7 +2,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { db } from '../src/db/client.js';
-import { agencies, leads, notes, sales, users } from '../src/db/schema.js';
+import { agencies, leadSources, leads, notes, sales, users } from '../src/db/schema.js';
 import { insertReturning } from '../src/db/helpers.js';
 import { ADMIN, MAYA, as } from './helpers.js';
 
@@ -61,5 +61,16 @@ describe('report dates', () => {
     expect(today.body.production.length).toBeGreaterThanOrEqual(1);
     expect((await admin.get('/api/reports?from=2026-12-10&to=2026-12-01')).status).toBe(400);
     expect((await admin.get('/api/reports?from=2026-11-01&to=2026-12-10')).status).toBe(200);
+  });
+});
+
+describe('ROI', () => {
+  it('uses 10% of sales revenue against lead cost', async () => {
+    const admin = await as(ADMIN);
+    await db.update(leadSources).set({ costPerLead: 5 }).where(eq(leadSources.name, 'Referral'));
+    const r = await admin.get('/api/reports?from=2026-01-01&to=2026-12-31');
+    const row = r.body.roi.find((x: { name: string }) => x.name === 'Referral');
+    expect(row.cost).toBeGreaterThan(0);
+    expect(row.roi).toBe(Math.round(((row.revenue * 0.1 - row.cost) / row.cost) * 100));
   });
 });
