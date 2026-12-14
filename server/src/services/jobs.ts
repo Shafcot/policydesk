@@ -18,6 +18,7 @@ import { ringcentralHousekeeping } from '../integrations/ringcentral.js';
 import { attachRecording } from '../integrations/delivery.js';
 import { drainInbound, inboundDir } from '../integrations/hostmail.js';
 import { metaAdsHousekeeping } from '../integrations/metaAds.js';
+import { facebookHousekeeping } from '../integrations/facebookCatchup.js';
 import { cfg } from '../integrations/settings.js';
 import { receiveReply } from './inbound.js';
 
@@ -124,6 +125,7 @@ export async function tick() {
     await adoptUnloggedRecordings().catch((e) => console.error('adopting unlogged recordings failed', e));
     await transcribeBacklog().catch((e) => console.error('transcription catch-up failed', e));
     await metaAdsHousekeeping().catch((e) => console.error('Meta ads sync failed', e));
+    await facebookHousekeeping().catch((e) => console.error('Facebook catch-up failed', e));
     const due = await db.query.campaigns.findMany({ where: and(eq(campaigns.kind, 'broadcast'), isNull(campaigns.sentAt), lte(campaigns.scheduledFor, new Date())) });
     for (const c of due) {
       const st = await getSettings(c.agencyId);

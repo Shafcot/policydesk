@@ -106,14 +106,14 @@ const pickLine = (s?: string) => LINES.find((l) => l.toLowerCase() === (s ?? '')
  * Creates a lead from a webhook. Without a usable phone number the lead is refused, unless `allowNoPhone`
  * (paid Meta leads must never be dropped): then it is kept, de-duplicated by email, and can't be dialled until a number is added.
  */
-async function intake(agencyId: string, source: string, l: LeadIn, opts: { allowNoPhone?: boolean; note?: string } = {}) {
+export async function intake(agencyId: string, source: string, l: LeadIn, opts: { allowNoPhone?: boolean; note?: string; quiet?: { createdAt: Date } } = {}) {
   const email = l.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(l.email.trim()) ? l.email.trim() : '';
   const hasPhone = !!l.phone && last10(l.phone).length >= 10;
   if (!hasPhone && !opts.allowNoPhone) return { ok: false as const, reason: 'missing phone' };
   if (!hasPhone && !email && !l.firstName) return { ok: false as const, reason: 'no name, phone or email' };
   if (hasPhone && await leadByPhone(l.phone, agencyId)) return { ok: true as const, duplicate: true };
   if (!hasPhone && email && await db.query.leads.findFirst({ where: and(eq(leads.agencyId, agencyId), sql`lower(${leads.email}) = ${email.toLowerCase()}`) })) return { ok: true as const, duplicate: true };
-  const lead = await createLead(agencyId, { firstName: (l.firstName || 'Unknown').slice(0, 80), lastName: (l.lastName || '-').slice(0, 80), phone: hasPhone ? l.phone : '', email, company: l.company, line: pickLine(l.line) as (typeof LINES)[number], source });
+  const lead = await createLead(agencyId, { firstName: (l.firstName || 'Unknown').slice(0, 80), lastName: (l.lastName || '-').slice(0, 80), phone: hasPhone ? l.phone : '', email, company: l.company, line: pickLine(l.line) as (typeof LINES)[number], source }, undefined, opts.quiet);
   if (opts.note) await db.insert(notes).values({ leadId: lead.id, body: opts.note.slice(0, 5000) });
   // Extra form questions fill the agency's custom fields (matched by key, label or a common alias); the rest go in a note.
   const st = await getSettings(agencyId);
@@ -215,7 +215,7 @@ webhooks.post('/leads/:key', json, form, text, ah(async (req, res) => {
   res.status(r.duplicate ? 200 : 201).json({ ok: true, duplicate: !!r.duplicate });
 }));
 
-type MetaLead = { error?: { message: string }; field_data?: { name: string; values?: string[] }[]; form_id?: string; campaign_id?: string; campaign_name?: string; adset_id?: string; ad_id?: string; ad_name?: string; platform?: string; is_organic?: boolean };
+export type MetaLead = { created_time?: string; id?: string;  error?: { message: string }; field_data?: { name: string; values?: string[] }[]; form_id?: string; campaign_id?: string; campaign_name?: string; adset_id?: string; ad_id?: string; ad_name?: string; platform?: string; is_organic?: boolean };
 
 /** Insurance line for a Meta lead: from its coverage answer, else the form's name (business forms → General Liability). */
 export function metaLine(answers: string, formName: string) {
