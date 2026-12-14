@@ -19,6 +19,7 @@ import { signPath, verifyPath, readUnsubToken } from '../integrations/signed.js'
 import { fetchRecording, voiceToken } from '../integrations/twilio.js';
 import { getVisibleLead } from '../services/scope.js';
 import { stopRuns } from '../services/automation.js';
+import { ensureLeadgenSubscription, facebookCatchup, fbHealth } from '../integrations/facebookCatchup.js';
 import { env } from '../config.js';
 
 export const integrationsRouter = Router();
@@ -244,4 +245,15 @@ integrationsRouter.post('/admin/integrations/twilio/setup', requireAdmin, ah<Aut
 integrationsRouter.get('/integrations/push-config', ah<AuthedRequest>(async (_req, res) => {
   const w = cfg.firebaseWeb();
   res.json(enabled.push() && w.apiKey && w.projectId && w.messagingSenderId && w.appId && w.vapidKey ? w : null);
+}));
+
+/** Facebook lead safety net: connection health, and "catch up now" (adds any Facebook leads Bliss doesn't have since a date). */
+integrationsRouter.get('/admin/facebook/health', requireAdmin, ah(async (_req, res) => { res.json(fbHealth); }));
+integrationsRouter.post('/admin/facebook/catchup', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+  const b = z.object({ since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(req.body);
+  if (!enabled.facebook()) throw badRequest('Facebook is not set up');
+  const since = new Date(`${b.since}T00:00:00Z`);
+  const r = await facebookCatchup(req.user.agencyId, since);
+  const subs = await ensureLeadgenSubscription().catch((e) => [{ page: '?', subscribed: false, error: String(e) }]);
+  res.json({ ...r, subscription: subs });
 }));
