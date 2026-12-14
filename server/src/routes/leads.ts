@@ -113,15 +113,18 @@ leadsRouter.post('/', ah<AuthedRequest>(async (req, res) => {
   res.status(201).json(lead);
 }));
 
-export async function createLead(agencyId: string, body: z.infer<typeof NewLead> & { smsConsent?: boolean }, owner?: { id: string; name: string }) {
+/** `quiet`: an old lead brought in late (e.g. recovered from Facebook): no automations, texts or alerts, and it keeps its real arrival time. */
+export async function createLead(agencyId: string, body: z.infer<typeof NewLead> & { smsConsent?: boolean }, owner?: { id: string; name: string }, quiet?: { createdAt: Date }) {
   const agent = owner ?? await pickAgent({ agencyId, line: body.line });
   const [lead] = await insertReturning(db, leads, {
+    ...(quiet ? { createdAt: quiet.createdAt, automation: null } : {}),
     agencyId, firstName: body.firstName, lastName: body.lastName, phone: body.phone, email: body.email || null,
     company: body.company || null, line: body.line, type: lineType(body.line), source: body.source,
-    agentId: agent?.id ?? null, automation: 'New-lead drip', ...(body.smsConsent !== undefined ? { smsConsent: body.smsConsent } : {}),
+    agentId: agent?.id ?? null, ...(quiet ? {} : { automation: 'New-lead drip' }), ...(body.smsConsent !== undefined ? { smsConsent: body.smsConsent } : {}),
   });
   await db.insert(notes).values({ leadId: lead.id, body: `Lead received from ${body.source}. Requested ${body.line} quote.` });
   const name = `${lead.firstName} ${lead.lastName}`;
+  if (quiet) return lead;
   await fire(db, 'new_lead', { agencyId, leadId: lead.id });
   emitLead(agencyId, lead.agentId, 'lead:new', { id: lead.id, name, source: lead.source });
   if (agent) await notify(db, { agencyId, userId: agent.id, kind: 'lead', text: `New lead assigned to ${agent.name}: ${name}`, leadId: lead.id });
