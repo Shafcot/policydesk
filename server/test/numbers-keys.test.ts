@@ -13,18 +13,22 @@ describe('integration keys in the app', () => {
     const a = await as(ADMIN);
     const bad = await a.put('/api/admin/integrations/keys', { values: { TWILIO_ACCOUNT_SID: 'nope' } });
     expect(bad.status).toBe(400);
-    const r = await a.put('/api/admin/integrations/keys', { values: { OPENAI_API_KEY: 'sk-test-secret-value-1234', OPENAI_CHAT_MODEL: 'gpt-4o-mini' } });
+    const r = await a.put('/api/admin/integrations/keys', { values: { SENDGRID_API_KEY: 'SG.test-secret-value-1234', SENDGRID_FROM_NAME: 'Bliss' } });
     expect(r.status).toBe(200);
-    const stored = await db.query.integrationSettings.findFirst({ where: eq(integrationSettings.key, 'OPENAI_API_KEY') });
-    expect(stored!.value).not.toContain('sk-test');
+    const stored = await db.query.integrationSettings.findFirst({ where: eq(integrationSettings.key, 'SENDGRID_API_KEY') });
+    expect(stored!.value).not.toContain('SG.test');
     const keys = await a.get('/api/admin/integrations/keys');
-    expect(JSON.stringify(keys.body)).not.toContain('sk-test-secret');
-    const f = keys.body.groups.find((g: { id: string }) => g.id === 'openai').fields.find((x: { key: string }) => x.key === 'OPENAI_API_KEY');
+    expect(JSON.stringify(keys.body)).not.toContain('SG.test-secret');
+    const f = keys.body.groups.find((g: { id: string }) => g.id === 'sendgrid').fields.find((x: { key: string }) => x.key === 'SENDGRID_API_KEY');
     expect(f).toMatchObject({ source: 'app', preview: '••••1234', value: null });
     // clearing falls back to the environment (unset in tests)
-    await a.put('/api/admin/integrations/keys', { values: { OPENAI_API_KEY: null } });
-    const after = (await a.get('/api/admin/integrations/keys')).body.groups.find((g: { id: string }) => g.id === 'openai').fields[0];
+    await a.put('/api/admin/integrations/keys', { values: { SENDGRID_API_KEY: null } });
+    const after = (await a.get('/api/admin/integrations/keys')).body.groups.find((g: { id: string }) => g.id === 'sendgrid').fields.find((x: { key: string }) => x.key === 'SENDGRID_API_KEY');
     expect(after.source).toBeNull();
+    // Integrations this agency doesn't use are not listed; Meta Ads reporting shows its real status.
+    const ids = keys.body.groups.map((g: { id: string }) => g.id);
+    for (const h of ['ringcentral', 'hostmail', 'microsoft', 'google', 'openai']) expect(ids).not.toContain(h);
+    expect(keys.body.groups.find((g: { id: string }) => g.id === 'metaads')).toHaveProperty('connected', false);
   });
 
   it('keeps keys away from agents', async () => {

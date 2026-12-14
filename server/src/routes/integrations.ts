@@ -102,15 +102,17 @@ const GROUP_ON: Record<string, () => boolean> = {
   general: () => !!cfg.publicApiUrl(), twilio: () => enabled.voice() || enabled.sms(), sendgrid: enabled.email, openai: enabled.ai,
   firebase: () => enabled.push() && !!cfg.firebaseWeb().apiKey, facebook: enabled.facebook, google: enabled.googleAds, microsoft: enabled.outlook,
   ringcentral: () => !!(cfg.ringcentral().clientId && cfg.ringcentral().clientSecret),
-  ghl: enabled.ghl,
+  ghl: enabled.ghl, metaads: enabled.metaAds, hostmail: () => cfg.hostMail().on && !!cfg.hostMail().from,
 };
+/** Not used by this agency: kept working if keys exist, but not listed in Settings → Integrations. */
+const HIDDEN_GROUPS = new Set(['ringcentral', 'hostmail', 'microsoft', 'google', 'openai']);
 const mask = (v: string) => (v.length <= 8 ? '••••' : `••••${v.slice(-4)}`);
 
 /** Every key with where its value comes from. Secrets are never sent back, only the last 4 characters. */
 integrationsRouter.get('/admin/integrations/keys', requireAdmin, ah<AuthedRequest>(async (_req, res) => {
   res.json({
     publicApiUrl: cfg.publicApiUrl(),
-    groups: GROUPS.map((g) => ({
+    groups: GROUPS.filter((g) => !HIDDEN_GROUPS.has(g.id)).map((g) => ({
       ...g, connected: GROUP_ON[g.id]?.() ?? false,
       fields: g.fields.map((f) => { const v = rawSetting(f.key); return { ...f, source: sourceOf(f.key), value: f.secret ? null : v, preview: f.secret && v ? mask(v) : null }; }),
     })),
