@@ -57,4 +57,15 @@ describe('power dialer queue', () => {
     const q = (await (await as(MAYA)).get('/api/leads/queue/mine')).body as { lead: { id: string } }[];
     expect(q.some((x) => x.lead.id === l.id)).toBe(false);
   });
+
+  it('leaves out a booked lead until the appointment is cancelled', async () => {
+    const admin = await as(ADMIN);
+    const l = (await admin.post('/api/leads', { firstName: 'Booked', lastName: 'Lead', phone: freshPhone(), line: 'Auto', source: 'Referral' })).body;
+    const inQueue = async () => ((await (await as(MAYA)).get('/api/leads/queue/mine')).body as { lead: { id: string } }[]).some((x) => x.lead.id === l.id);
+    expect(await inQueue()).toBe(true);
+    const appt = (await admin.post('/api/appointments', { leadId: l.id, startsAt: new Date(Date.now() + 2 * 86400_000).toISOString(), type: 'Quote review' })).body;
+    expect(await inQueue()).toBe(false);
+    expect((await admin.patch(`/api/appointments/${appt.id}`, { status: 'cancelled' })).status).toBe(200);
+    expect(await inQueue()).toBe(true);
+  });
 });
