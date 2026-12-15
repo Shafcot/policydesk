@@ -305,9 +305,14 @@ details.transcript summary{cursor:pointer;font-size:12.5px;font-weight:600;color
 .q-item small{color:var(--muted)}
 
 /* floating call bar */
-#callbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:65;width:min(1180px,calc(100% - 32px))}
+#callbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:84;width:min(1180px,calc(100% - 32px))}
 @media (min-width:901px){#callbar{left:calc(var(--side-w) + (100% - var(--side-w)) / 2);width:min(1180px,calc(100% - var(--side-w) - 32px))}}
 #callbar.min{left:auto;right:16px;transform:none;width:auto;max-width:calc(100% - 32px)}
+/* The call bar stays on top of lead cards and pop-ups (End call always reachable); leave room for it underneath. */
+body:has(#callbar) .drawer{padding-bottom:calc(var(--callbar-h,96px) + env(safe-area-inset-bottom,0px))}
+body:has(#callbar.min) .drawer{--callbar-h:64px}
+body:has(#callbar) .modal{max-height:calc(100% - 40px - var(--callbar-h,96px));top:calc(50% - var(--callbar-h,96px) / 2)}
+body:has(#callbar.min) .modal{--callbar-h:64px}
 .cb.cb-wide{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;padding:8px 10px 8px 16px;border-radius:12px;position:relative}
 .cb-who{display:grid;line-height:1.2;min-width:0;max-width:220px}
 .cb-who small{font-size:11.5px;opacity:.8;font-weight:600}

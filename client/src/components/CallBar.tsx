@@ -37,7 +37,8 @@ export function CallControls({ compact, keysOpen, bar }: { compact?: boolean; ke
   const [msg, setMsg] = useState<false | 'sms' | 'email'>(false);
   if (!a) return null;
   const live = a.live && a.state !== 'ended';
-  const on = a.state === 'connected';
+  // Connected, or sound is already coming from their side (phone menus often start before the call is "answered").
+  const on = a.state === 'connected' || (live && !!a.answeredSound);
   const B = ({ icon, label, onClick, cls = '', pressed, title }: { icon: string; label: string; onClick: () => void; cls?: string; pressed?: boolean; title?: string }) => (
     <button className={`btn ${bar ? 'cbtn' : ''} ${cls} ${pressed ? 'on' : ''}`} onClick={onClick} aria-pressed={pressed} title={title}><Icon name={icon} className="sm" />{label}</button>
   );
@@ -51,7 +52,7 @@ export function CallControls({ compact, keysOpen, bar }: { compact?: boolean; ke
           <B icon={c.muted ? 'micoff' : 'mic'} label={c.muted ? 'Unmute' : 'Mute'} pressed={c.muted} onClick={c.toggleMute} />
           {on && !a.transfer && <B icon="voicemail" label="Voicemail" onClick={() => void c.dropVoicemail()} title="At their voicemail beep: leaves your recorded message, ends the call and logs Voicemail" />}
           {on && !a.transfer && <B icon="users" label="Transfer" onClick={() => setXfer('warm')} />}
-          {on && <B icon="grid" label="Dialpad" pressed={keys} onClick={() => setKeys(!keys)} />}
+          <B icon="grid" label="Dialpad" pressed={keys} onClick={() => setKeys(!keys)} />
           {on && !a.transfer && <B icon="userplus" label="Add to call" onClick={() => setXfer('add')} />}
           {msgBtns}
           {a.transfer?.state === 'joined' && a.transfer.mode === 'warm' && <button className="btn primary" onClick={c.completeTransfer}>Complete transfer</button>}
@@ -61,7 +62,7 @@ export function CallControls({ compact, keysOpen, bar }: { compact?: boolean; ke
         </>}
         {a.state === 'ended' && <>{!a.handedOff && <B icon="phone" label="Call again" onClick={c.redial} />}{msgBtns}</>}
       </div>
-      {keys && on && (bar ? <div className="cb-keys"><Keypad compact onKey={c.sendDigits} /></div> : <Keypad compact={compact ?? true} onKey={c.sendDigits} />)}
+      {keys && live && (bar ? <div className="cb-keys"><Keypad compact onKey={c.sendDigits} /></div> : <Keypad compact={compact ?? true} onKey={c.sendDigits} />)}
       {xfer && <TransferModal initial={xfer} onClose={() => setXfer(false)} />}
       {msg && <CallMessage call={a} channel={msg} onClose={() => setMsg(false)} />}
     </>

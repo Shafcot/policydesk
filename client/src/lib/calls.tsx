@@ -18,6 +18,18 @@ import { useLiveEvent } from './live';
 import { useToast } from './toast';
 import { usePublicSettings } from './hooks';
 
+const DTMF_HZ: Record<string, [number, number]> = { 1: [697, 1209], 2: [697, 1336], 3: [697, 1477], 4: [770, 1209], 5: [770, 1336], 6: [770, 1477], 7: [852, 1209], 8: [852, 1336], 9: [852, 1477], '*': [941, 1209], 0: [941, 1336], '#': [941, 1477] };
+let beepCtx: AudioContext | null = null;
+/** A short touch-tone in the agent's own speaker, so they hear each key they press. */
+function keyBeep(d: string) {
+  const f = DTMF_HZ[d]; if (!f) return;
+  try {
+    beepCtx ??= new AudioContext();
+    const g = beepCtx.createGain(); g.gain.value = 0.08; g.connect(beepCtx.destination);
+    for (const hz of f) { const o = beepCtx.createOscillator(); o.frequency.value = hz; o.connect(g); o.start(); o.stop(beepCtx.currentTime + 0.15); }
+  } catch { /* no audio */ }
+}
+
 export type CallState = 'ringing' | 'connected' | 'ended' | 'manual';
 export type Transfer = { mode: 'warm' | 'blind' | 'add'; label: string; state: 'ringing' | 'joined' | 'handoff' | 'failed' } | null;
 export type ActiveCall = {
@@ -406,7 +418,35 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (rcCall.current) { if (muted) rcCall.current.unmute(); else rcCall.current.mute(); }
     setMuted(!muted);
   }, [muted]);
-  const sendDigits = useCallback((d: string) => { callRef.current?.sendDigits(d); rcCall.current?.sendDtmf(d); }, []);
+  // Keypad during a call. Twilio calls run in a conference, which doesn't pass key presses on, so Bliss sends them to
+  // the server and Twilio plays the tones into the customer's side. Presses close together go out as one batch.
+  const digitQueue = useRef(''); const digitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sendDigits = useCallback((d: string) => {
+    if (!/^[0-9*#]$/.test(d)) return;
+    keyBeep(d);
+    if (rcCall.current) { rcCall.current.sendDtmf(d); return; }
+    const id = activeRef.current?.liveCallId;
+    if (!id) { callRef.current?.sendDigits(d); return; }
+    digitQueue.current += d;
+    if (digitTimer.current) clearTimeout(digitTimer.current);
+    digitTimer.current = setTimeout(() => {
+      const digits = digitQueue.current; digitQueue.current = '';
+      api(`/calls/live/${id}/digits`, { method: 'POST', json: { digits } }).catch((e) => toast(e instanceof Error ? e.message : 'Could not send the keys', 'alert'));
+    }, 350);
+  }, [toast]);
+
+  // Typing 0-9, * or # on the keyboard during a call presses that key (not while typing in a box).
+  const keyCallLive = !!active && active.live && active.state !== 'ended';
+  useEffect(() => {
+    if (!keyCallLive) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) return;
+      if (/^[0-9*#]$/.test(e.key)) { e.preventDefault(); sendDigits(e.key); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [keyCallLive, sendDigits]);
 
   const reset = useCallback(() => {
     // Manual and RingCentral calls set "on a call" from the browser, so the browser sets it back too.

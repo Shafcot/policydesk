@@ -64,6 +64,7 @@ export async function runMigrations() {
  */
 const EXTRA_COLUMNS: [table: string, column: string, ddl: string][] = [
   ['live_calls', 'ring_legs', 'json'],
+  ['leads', 'locked_at', 'datetime(3) NULL'],
   ['leads', 'sms_consent', 'tinyint(1) NULL'],
   ['appointments', 'remind_customer', 'tinyint(1) NOT NULL DEFAULT 1'],
   ['lead_sources', 'hidden', 'tinyint(1) NOT NULL DEFAULT 0'],
