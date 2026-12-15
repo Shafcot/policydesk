@@ -19,6 +19,7 @@ import { attachRecording } from '../integrations/delivery.js';
 import { drainInbound, inboundDir } from '../integrations/hostmail.js';
 import { metaAdsHousekeeping } from '../integrations/metaAds.js';
 import { facebookHousekeeping } from '../integrations/facebookCatchup.js';
+import { releaseStaleLocks } from '../integrations/callflow.js';
 import { cfg } from '../integrations/settings.js';
 import { receiveReply } from './inbound.js';
 
@@ -121,6 +122,7 @@ export async function tick() {
     // Calls whose end Twilio never reported (lost webhook): close them after 4 hours and free the agent.
     await db.execute(sql`update live_calls set status = 'ended', ended_at = now(), end_reason = coalesce(end_reason, 'stale') where status in ('ringing', 'active') and created_at < now() - interval 4 hour`);
     await db.execute(sql`update users set status = 'available' where status = 'oncall' and not exists (select 1 from live_calls lc where lc.agent_id = users.id and lc.status in ('ringing', 'active')) and exists (select 1 from live_calls lc where lc.agent_id = users.id and lc.end_reason = 'stale' and lc.ended_at > now() - interval 5 minute)`);
+    await releaseStaleLocks().catch((e) => console.error('releasing call locks failed', e));
     await reminders();
     await adoptUnloggedRecordings().catch((e) => console.error('adopting unlogged recordings failed', e));
     await transcribeBacklog().catch((e) => console.error('transcription catch-up failed', e));

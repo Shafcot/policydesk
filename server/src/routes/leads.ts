@@ -284,7 +284,7 @@ leadsRouter.post('/:id/calls', ah<AuthedRequest>(async (req, res) => {
 leadsRouter.post('/:id/lock', ah<AuthedRequest>(async (req, res) => {
   const lead = await getVisibleLead(req.user, String(req.params.id));
   assertCanCall(req.user, lead);
-  await db.update(leads).set({ lockedById: req.user.id }).where(eq(leads.id, lead.id));
+  await db.update(leads).set({ lockedById: req.user.id, lockedAt: new Date() }).where(eq(leads.id, lead.id));
   res.json({ ok: true });
 }));
 

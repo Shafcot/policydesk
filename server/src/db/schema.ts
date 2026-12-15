@@ -128,6 +128,8 @@ export const leads = mysqlTable('leads', {
   automation: varchar('automation', { length: 120 }),
   /** Live-call lock: set while a user is on a call with this lead. */
   lockedById: uuid('locked_by_id').references(() => users.id, { onDelete: 'set null' }),
+  /** When the lock was taken; a lock with no live call behind it is released after a few minutes. */
+  lockedAt: ts('locked_at'),
   /** AI texting conversation: null = none, 'active' = AI is replying, 'booked' | 'handoff' | 'stopped' = finished. */
   aiStatus: varchar('ai_status', { length: 12 }),
   aiTurns: int('ai_turns').notNull().default(0),

@@ -6,7 +6,7 @@ import { db } from '../db/client.js';
 import { leads, liveCalls, speedDialContacts, users, voicemails } from '../db/schema.js';
 import { ah, badRequest, forbidden, notFound } from '../lib/http.js';
 import { isManager, type AuthedRequest } from '../middleware/auth.js';
-import { cancelTransfer, completeTransfer, dropVoicemail, holdCustomer, startTransfer } from '../integrations/callflow.js';
+import { cancelTransfer, completeTransfer, dropVoicemail, holdCustomer, sendCallDigits, startTransfer } from '../integrations/callflow.js';
 import { toE164 } from '../integrations/phone.js';
 import { signPath } from '../integrations/signed.js';
 import { insertReturning } from '../db/helpers.js';
@@ -78,6 +78,12 @@ callsRouter.post('/calls/live/:id/hold', ah<AuthedRequest>(async (req, res) => {
   const c = await mine(req, String(req.params.id));
   const { hold } = z.object({ hold: z.boolean() }).parse(req.body);
   try { await holdCustomer(c, hold); res.json({ hold }); } catch (e) { throw badRequest(e instanceof Error ? e.message : 'Could not change hold'); }
+}));
+/** Keypad presses during a call (phone menus), played into the customer's side of the call. */
+callsRouter.post('/calls/live/:id/digits', ah<AuthedRequest>(async (req, res) => {
+  const c = await mine(req, String(req.params.id));
+  const { digits } = z.object({ digits: z.string().regex(/^[0-9*#]{1,20}$/) }).parse(req.body);
+  try { await sendCallDigits(c, digits); res.json({ ok: true }); } catch (e) { throw badRequest(e instanceof Error ? e.message : 'Could not send the keys'); }
 }));
 callsRouter.post('/calls/live/:id/voicemail', ah<AuthedRequest>(async (req, res) => {
   const c = await mine(req, String(req.params.id));
