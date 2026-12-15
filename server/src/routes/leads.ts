@@ -307,6 +307,9 @@ leadsRouter.get('/queue/mine', ah<AuthedRequest>(async (req, res) => {
   const retryBefore = new Date(now - st.retryHours * 3600e3);
   const rows = (await db.select().from(leads).where(and(viewScope(req.user), ...(mine ? [eq(leads.agentId, req.user.id)] : []), isNull(leads.badReason), sql`${leads.phone} <> ''`,
     or(isNull(leads.lockedById), eq(leads.lockedById, me)), or(isNull(leads.lastAttemptAt), lt(leads.lastAttemptAt, new Date(recent))),
+    // Booked: a lead with an upcoming appointment stays out of the queue. It comes back if the appointment is
+    // cancelled or marked no-show, or once its time has come (a booked call-back comes up when it's due).
+    sql`not exists (select 1 from ${appointments} ap where ap.lead_id = ${leads.id} and ap.status = 'scheduled' and ap.starts_at > now())`,
     or(
       and(eq(leads.stage, 'new'), lt(leads.attempts, st.attemptsDay1)),
       and(inArray(leads.stage, ['followup', 'ready', 'quoted', 'requote']), isNotNull(leads.followUpAt), lte(leads.followUpAt, eod)),
