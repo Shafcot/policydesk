@@ -390,3 +390,52 @@ describe('carrier says "not in service"', () => {
     expect((await db.select().from(notes).where(eq(notes.leadId, lead.id))).some((n) => n.body.includes('not in service'))).toBe(true);
   });
 });
+
+describe('call lock, keypad and answered backstop', () => {
+  it('frees the lead when the call ends, even with no result logged', async () => {
+    const { id, lead, customerSid } = await outbound();
+    expect((await db.query.leads.findFirst({ where: eq(leads.id, lead.id) }))!.lockedById).not.toBeNull();
+    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-leave', CallSid: customerSid });
+    expect((await lc(id)).status).toBe('ended');
+    expect((await db.query.leads.findFirst({ where: eq(leads.id, lead.id) }))!.lockedById).toBeNull();
+  });
+
+  it('releases old locks with no call behind them, keeps live ones', async () => {
+    const { releaseStaleLocks } = await import('../src/integrations/callflow.js');
+    const maya = await user(MAYA);
+    const [stale, fresh] = (await db.select().from(leads).where(and(eq(leads.agentId, maya.id), isNull(leads.lockedById)))).slice(0, 2);
+    await db.update(leads).set({ lockedById: maya.id, lockedAt: new Date(Date.now() - 3600_000) }).where(eq(leads.id, stale.id));
+    await db.update(leads).set({ lockedById: maya.id, lockedAt: new Date() }).where(eq(leads.id, fresh.id));
+    await releaseStaleLocks();
+    expect((await db.query.leads.findFirst({ where: eq(leads.id, stale.id) }))!.lockedById).toBeNull();
+    expect((await db.query.leads.findFirst({ where: eq(leads.id, fresh.id) }))!.lockedById).toBe(maya.id);
+    await db.update(leads).set({ lockedById: null, lockedAt: null }).where(eq(leads.id, fresh.id));
+  });
+
+  it('marks the call connected when the customer joins, even if the "answered" notice is lost', async () => {
+    const maya = await user(MAYA);
+    const lead = (await db.select().from(leads).where(and(eq(leads.agentId, maya.id), isNull(leads.lockedById))))[0];
+    const agentSid = sid();
+    const id = roomId((await hook('voice', { From: `client:${maya.id}`, CallSid: agentSid, leadId: lead.id })).text);
+    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-join', CallSid: agentSid, ConferenceSid: 'CF' + '8'.repeat(32) });
+    const cust = log.find((o) => o[0] === 'call.create')![1]!;
+    await hook(`customer-join?id=${id}`, { CallSid: cust });
+    expect((await lc(id)).status).toBe('active');
+    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-leave', CallSid: cust });
+  });
+
+  it('plays keypad presses into the customer side of the call', async () => {
+    const { id, maya, customerSid } = await outbound();
+    const a = await as(MAYA);
+    expect((await a.post(`/api/calls/live/${id}/digits`, { digits: '1#' })).status).toBe(200);
+    const op = log.find((o) => o[0] === 'participant.update' && o[1] === customerSid)!;
+    expect(String(op[2].announceUrl)).toContain('/webhooks/twilio/dtmf-announce?d=1%23');
+    const tw = await hook('dtmf-announce?d=1%23', {});
+    expect(tw.text).toContain('/dtmf/1.wav'); expect(tw.text).toContain('/dtmf/pound.wav');
+    const wav = await request(app).get('/webhooks/twilio/dtmf/pound.wav');
+    expect(wav.status).toBe(200); expect(wav.headers['content-type']).toContain('audio/wav');
+    expect((await a.post(`/api/calls/live/${id}/digits`, { digits: 'abc' })).status).toBe(400);
+    expect(maya).toBeTruthy();
+    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-leave', CallSid: customerSid });
+  });
+});

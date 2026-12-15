@@ -116,7 +116,7 @@ export async function recordCall(
     if (!reached && st.autoRecycle && attempts >= st.maxAttempts && !lead.lastContactAt) stage = 'recycled';
 
     const patch: Partial<Lead> = {
-      attempts, lastAttemptAt: now, lastCallById: user.id, lockedById: null, updatedAt: now,
+      attempts, lastAttemptAt: now, lastCallById: user.id, lockedById: null, lockedAt: null, updatedAt: now,
       ...(reached ? { lastContactAt: now } : {}),
     };
     if (input.result === 'call_back') {

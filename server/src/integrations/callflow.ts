@@ -94,7 +94,28 @@ async function endRoom(c: Live, reason: string) {
   }
   await setOnCall(c.agentId, false);
   if (c.transfer?.userId) await setOnCall(c.transfer.userId, false);
+  // The call is over: nobody is on the phone with this lead any more, whether or not a result gets logged.
+  if (c.leadId) await releaseLock(c.leadId);
   await push(ended, 'ended');
+}
+
+/** Frees a lead for calling unless another call with it is still ringing or connected. */
+export async function releaseLock(leadId: string) {
+  await db.execute(sql`update leads set locked_by_id = null, locked_at = null where id = ${leadId} and locked_by_id is not null
+    and not exists (select 1 from live_calls lc where lc.lead_id = ${leadId} and lc.status in ('ringing', 'active'))`);
+}
+
+/** Locks left behind by calls that ended without a result (Bliss closed, page reloaded): released after 10 minutes. */
+export async function releaseStaleLocks() {
+  await db.execute(sql`update leads set locked_by_id = null, locked_at = null where locked_by_id is not null
+    and (locked_at is null or locked_at < now() - interval 10 minute)
+    and not exists (select 1 from live_calls lc where lc.lead_id = leads.id and lc.status in ('ringing', 'active'))`);
+}
+
+/** The customer picked up (from whichever Twilio notice arrives first): mark the call connected. */
+async function markAnswered(c: Live) {
+  if (c.status !== 'ringing' || c.direction !== 'out') return;
+  await push(await patchLive(c.id, { status: 'active', answeredAt: c.answeredAt ?? new Date() }), 'connected');
 }
 
 export async function leadByPhone(phone: string, agencyId?: string) {
@@ -134,7 +155,7 @@ callWebhooks.post('/voice', form, requireTwilioSignature, ah(async (req, res) =>
   const to = typed ?? toE164(lead?.phone);
   if (!to) return refuse('This lead has no valid phone number.');
   // The attempt shows on the lead (Last contact) as soon as it is dialled, even if no result gets logged.
-  if (lead) await db.update(leads).set({ lockedById: user.id, lastAttemptAt: new Date(), lastCallById: user.id }).where(eq(leads.id, lead.id));
+  if (lead) await db.update(leads).set({ lockedById: user.id, lockedAt: new Date(), lastAttemptAt: new Date(), lastCallById: user.id }).where(eq(leads.id, lead.id));
   const [c] = await insertReturning(db, liveCalls, { agencyId: user.agencyId, direction: 'out', agentId: user.id, agentCallSid: agentSid, logCallSid: agentSid, customerNumber: to, leadId: lead?.id ?? null });
   await setOnCall(user.id, true);
   joinRoom(vr, c.id, { label: 'agent' });
@@ -146,6 +167,8 @@ callWebhooks.post('/voice', form, requireTwilioSignature, ah(async (req, res) =>
 callWebhooks.post('/customer-join', form, requireTwilioSignature, ah(async (req, res) => {
   const vr = voiceResponse();
   const id = String(req.query.id);
+  const c = await live(id);
+  if (c) await markAnswered(c); // this runs the moment they answer, even if the "answered" status notice is late or lost
   if (cfg.twilio().recordingNotice) vr.say(cfg.twilio().recordingNotice);
   joinRoom(vr, id, { label: 'customer' });
   xml(res, vr);
@@ -157,7 +180,7 @@ callWebhooks.post('/customer-status', form, requireTwilioSignature, ah(async (re
   if (!c || c.status === 'ended') return res.sendStatus(204);
   const st = String(req.body.CallStatus ?? '');
   if (st === 'ringing') await push(c, 'ringing');
-  else if (st === 'in-progress') await push(await patchLive(c.id, { status: 'active', answeredAt: new Date() }), 'connected');
+  else if (st === 'in-progress') await markAnswered(c);
   else if (['completed', 'busy', 'no-answer', 'failed', 'canceled'].includes(st)) {
     await endRoom(c, c.answeredAt ? 'completed' : st);
     // The carrier says the number doesn't exist / isn't in service → Bad number.
@@ -189,6 +212,7 @@ callWebhooks.post('/conf-events', form, requireTwilioSignature, ah(async (req, r
       await endRoom(fresh, 'failed');
     }
   }
+  if (ev === 'participant-join' && fresh.direction === 'out' && sid && sid === fresh.customerCallSid) await markAnswered(fresh);
   if (ev === 'participant-leave' && fresh.status !== 'ended') {
     const handoff = fresh.transfer && (fresh.transfer.mode === 'blind' || fresh.transfer.state === 'handoff');
     if (sid === fresh.customerCallSid) {
@@ -482,6 +506,51 @@ export async function cancelTransfer(c: Live) {
   await push(await patchLive(c.id, { transfer: null }), undefined, { transferEnded: true });
 }
 
+/**
+ * Keypad presses for phone menus ("press 1 for…"). A conference doesn't pass key presses between callers, so Bliss
+ * plays the tones straight into the customer's side of the call (only they hear it).
+ */
+export async function sendCallDigits(c: Live, digits: string) {
+  if (!c.conferenceSid || !c.customerCallSid || c.status !== 'active') throw new Error('The keypad works once the call is connected');
+  await twilioClient().conferences(c.conferenceSid).participants(c.customerCallSid)
+    .update({ announceUrl: `${base()}/webhooks/twilio/dtmf-announce?d=${encodeURIComponent(digits)}`, announceMethod: 'POST' });
+}
+
+const DTMF: Record<string, [number, number]> = {
+  1: [697, 1209], 2: [697, 1336], 3: [697, 1477], 4: [770, 1209], 5: [770, 1336], 6: [770, 1477],
+  7: [852, 1209], 8: [852, 1336], 9: [852, 1477], star: [941, 1209], 0: [941, 1336], pound: [941, 1477],
+};
+const keyName = (d: string) => (d === '*' ? 'star' : d === '#' ? 'pound' : d);
+const toneCache = new Map<string, Buffer>();
+/** A touch-tone as a short WAV (8 kHz, 16-bit): 200 ms tone, then 100 ms quiet so repeated keys stay separate. */
+export function dtmfWav(key: string): Buffer | null {
+  const f = DTMF[key];
+  if (!f) return null;
+  const hit = toneCache.get(key); if (hit) return hit;
+  const rate = 8000, on = 0.2 * rate, total = 0.3 * rate;
+  const buf = Buffer.alloc(44 + total * 2);
+  buf.write('RIFF', 0); buf.writeUInt32LE(36 + total * 2, 4); buf.write('WAVE', 8); buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22); buf.writeUInt32LE(rate, 24); buf.writeUInt32LE(rate * 2, 28);
+  buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write('data', 36); buf.writeUInt32LE(total * 2, 40);
+  for (let i = 0; i < on; i++) {
+    const t = i / rate, v = 0.45 * (Math.sin(2 * Math.PI * f[0] * t) + Math.sin(2 * Math.PI * f[1] * t));
+    buf.writeInt16LE(Math.round(v * 32767 * 0.9), 44 + i * 2);
+  }
+  toneCache.set(key, buf);
+  return buf;
+}
+
+callWebhooks.post('/dtmf-announce', form, requireTwilioSignature, (req, res) => {
+  const vr = voiceResponse();
+  for (const d of String(req.query.d ?? '').slice(0, 20)) if (DTMF[keyName(d)]) vr.play(`${base()}/webhooks/twilio/dtmf/${keyName(d)}.wav`);
+  xml(res, vr);
+});
+callWebhooks.get('/dtmf/:key.wav', (req, res) => {
+  const wav = dtmfWav(String(req.params.key));
+  if (!wav) return res.sendStatus(404);
+  res.set('Cache-Control', 'public, max-age=31536000').type('audio/wav').send(wav);
+});
+
 /** Puts the customer on hold (they hear music) or takes them off it. */
 export async function holdCustomer(c: Live, hold: boolean) {
   if (!c.conferenceSid || !c.customerCallSid) throw new Error('The call isn’t connected yet');
@@ -543,7 +612,7 @@ async function handOver(c: Live) {
   if (t.userId) {
     await setOnCall(t.userId, true);
     if (c.leadId) {
-      await db.update(leads).set({ agentId: t.userId, lockedById: t.userId, updatedAt: new Date() }).where(eq(leads.id, c.leadId));
+      await db.update(leads).set({ agentId: t.userId, lockedById: t.userId, lockedAt: new Date(), updatedAt: new Date() }).where(eq(leads.id, c.leadId));
       await db.insert(notes).values({ leadId: c.leadId, userId: prev, body: `Call transferred to ${t.label} (${t.mode}). The lead is now theirs.` });
     }
   } else if (c.leadId) await db.insert(notes).values({ leadId: c.leadId, userId: prev, body: `Call transferred to ${t.label} (${t.mode}).` });
