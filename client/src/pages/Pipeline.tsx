@@ -11,6 +11,18 @@ import { Icon } from '../components/Icon';
 import { Avatar, colorFor, PageHead } from '../components/ui';
 import { WonModal } from '../components/WonModal';
 
+/** How long a lead has been in its stage: "Today", "3d in stage", or from 30 days the date ("In stage since Nov 12").
+ *  `full` (shown on hover) is the exact date and time it moved there. */
+function inStage(since: string, stageName: string) {
+  const at = new Date(since);
+  const days = Math.max(0, Math.floor((Date.now() - +at) / 864e5));
+  const sameYear = at.getFullYear() === new Date().getFullYear();
+  const date = at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
+  const full = `Moved to ${stageName} on ${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} at ${at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}`;
+  const short = days === 0 ? 'Today in stage' : days < 30 ? `${days}d in stage` : `In stage since ${date}`;
+  return { short, full };
+}
+
 export function Pipeline() {
   const { isAdmin, me } = useMe();
   const [pick, setAgent] = useState('');
@@ -71,7 +83,7 @@ export function Pipeline() {
                   <div key={l.id} className="card" draggable onDragStart={(e) => e.dataTransfer.setData('text/plain', l.id)} onClick={() => setParams((p) => { p.set('lead', l.id); return p; })}>
                     <div className="row between" style={{ flexWrap: 'nowrap' }}><b>{fullName(l)}</b>{l.agentId ? <Avatar name={names.get(l.agentId) ?? '?'} color={colorFor(l.agentId)} size="sm" /> : <span className="av sm" style={{ ['--c' as string]: 'var(--s9)' }}>?</span>}</div>
                     <div className="meta"><span>{l.line} · {l.type === 'commercial' ? 'Comm.' : 'Pers.'}</span><span>{l.quotePremium ? kmoney(l.quotePremium) : ''}</span></div>
-                    <div className="meta"><span className="tag">{l.source}</span><span>{Math.max(0, Math.floor((Date.now() - +new Date(l.stageChangedAt)) / 864e5))}d in stage</span></div>
+                    <div className="meta"><span className="tag">{l.source}</span>{(() => { const t = inStage(l.stageChangedAt, STG[l.stage]?.n ?? 'this stage'); return <span title={t.full}>{t.short}</span>; })()}</div>
                     <select className="input" value={l.stage} onClick={(e) => e.stopPropagation()} onChange={(e) => drop(e.target.value as Stage, l.id)} aria-label="Move to stage">
                       {STAGES.map((x) => <option key={x.k} value={x.k}>Move: {x.n}</option>)}
                     </select>
