@@ -7,7 +7,7 @@ import { Icon } from './Icon';
 import { prettyNumber, useNumbers } from './NumberPicker';
 
 export type PhoneMenuOption = { digit: string; label: string; userIds: string[] };
-export type PhoneMenu = { enabled: boolean; mainNumber: string; greeting: string; options: PhoneMenuOption[]; defaultUserIds: string[]; afterHoursMessage: string };
+export type PhoneMenu = { enabled: boolean; mainNumber: string; greeting: string; options: PhoneMenuOption[]; holdMessage?: string; defaultUserIds: string[]; afterHoursMessage: string };
 export type ExtraSettings = {
   agentTargetsVisible: boolean; targetStartDay: number; carriers: string[]; callScripts: Record<string, CallScript>;
   phoneMenu: PhoneMenu; missedCallText: string; missedCallTextOn: boolean; aiConversations: boolean; aiMaxTurns: number; screeningQuestions: string[];
@@ -112,6 +112,8 @@ export function PhoneMenuSettings({ s, set }: Props<'phoneMenu' | 'missedCallTex
         </div>
       ))}
       {nextDigit && <button className="btn sm" style={{ justifySelf: 'start' }} onClick={() => put({ options: [...m.options, { digit: nextDigit, label: '', userIds: [] }] })}><Icon name="plus" className="sm" />Add option {nextDigit}</button>}
+      <div className="field"><label htmlFor="pm-hold">After the last option</label><input id="pm-hold" className="input" value={m.holdMessage ?? 'Please hold, let me get you connected with a representative.'} onChange={(e) => put({ holdMessage: e.target.value })} />
+        <small className="help">Read right after the last option. If the caller presses nothing within 5 seconds, the call goes to the people below.</small></div>
       <div className="field"><label>If the caller presses nothing</label><Picker label="Default people" ids={m.defaultUserIds} onChange={(v) => put({ defaultUserIds: v })} />
         <small className="help">{m.defaultUserIds.length ? 'Rings these people (first available).' : 'Rings any available agent. Known leads go to their own agent first.'}</small></div>
       <div className="field"><label htmlFor="pm-after">After-hours message</label><textarea id="pm-after" className="input" rows={2} value={m.afterHoursMessage} onChange={(e) => put({ afterHoursMessage: e.target.value })} /></div>
