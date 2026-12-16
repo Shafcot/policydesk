@@ -71,7 +71,7 @@ export async function seedDemo() {
   const agents = await insertReturning(db, users, agentDefs.map((a) => ({ ...a, agencyId: agency.id, role: 'agent' as const, passwordHash: pw, minCallsPerDay: 50, bookingSlug: a.name.split(' ')[0].toLowerCase() })));
   const maya = agents[0];
 
-  await installAgencyDefaults(db, agency.id, { 'Facebook Ads': 18, 'Google Ads': 32, EverQuote: 24, MediaAlpha: 21, Instagram: 12 });
+  await installAgencyDefaults(db, agency.id, { Meta: 18, 'Google Ads': 32, EverQuote: 24, MediaAlpha: 21 });
   const sourceNames = DEFAULT_SOURCES.map((d) => d[0]);
 
   const plan: [Stage, number][] = [['new', 10], ['attempted', 10], ['followup', 9], ['ready', 6], ['quoted', 8], ['won', 9], ['lost', 5], ['requote', 3], ['recycled', 3]];

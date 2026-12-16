@@ -6,6 +6,7 @@ import { and, eq, inArray, like, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { agencies, leads, notes } from '../db/schema.js';
 import { getSettings } from '../services/rules.js';
+import { META_SOURCE } from '../domain.js';
 import { cfg, enabled } from './settings.js';
 import { intake, metaLeadNote, metaLeadToLead, type MetaLead } from './webhooks.js';
 
@@ -73,7 +74,7 @@ export async function facebookCatchup(agencyId: string, since: Date, graph: Grap
     const created = l.created_time ? new Date(l.created_time) : new Date();
     const late = Date.now() - created.getTime() > LATE_MS;
     const note = metaLeadNote(l, l.formName, String(l.id)) + (late ? `\nAdded late from Facebook. Submitted ${when(created)}.` : '');
-    const r = await intake(agencyId, 'Facebook Ads', metaLeadToLead(l, l.formName), { allowNoPhone: true, note, quiet: late ? { createdAt: created } : undefined });
+    const r = await intake(agencyId, META_SOURCE, metaLeadToLead(l, l.formName), { allowNoPhone: true, note, quiet: late ? { createdAt: created } : undefined });
     if (r.ok && 'id' in r && r.id) {
       added++;
       await db.update(leads).set({ metaCampaignId: l.campaign_id ?? null, metaCampaignName: l.campaign_name ?? null, metaAdsetId: l.adset_id ?? null, metaAdId: l.ad_id ?? null, metaAdName: l.ad_name ?? null }).where(eq(leads.id, r.id));
@@ -110,7 +111,7 @@ export async function facebookHousekeeping(graph: Graph = realGraph) {
   if (!agencyId) return;
   // First run: start from the newest Facebook lead Bliss has (so a gap from a broken connection is filled), at most 90 days back.
   if (!lastOkSince) {
-    const [row] = await db.select({ at: sql<Date>`max(${leads.createdAt})` }).from(leads).where(and(eq(leads.agencyId, agencyId), inArray(leads.source, ['Facebook Ads', 'Facebook'])));
+    const [row] = await db.select({ at: sql<Date>`max(${leads.createdAt})` }).from(leads).where(and(eq(leads.agencyId, agencyId), inArray(leads.source, [META_SOURCE, 'Facebook Ads', 'Facebook'])));
     const newest = row?.at ? new Date(row.at) : null;
     lastOkSince = new Date(Math.max(Date.now() - 89 * 86400_000, (newest?.getTime() ?? 0) - 86400_000));
   }

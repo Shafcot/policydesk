@@ -44,7 +44,7 @@ metaAdsRouter.get('/meta-ads', ah<AuthedRequest>(async (req, res) => {
        (l.stage IN ('quoted','won') OR EXISTS(SELECT 1 FROM calls c WHERE c.lead_id = l.id AND c.result = 'quoted')) quoted,
        (l.stage = 'won' OR EXISTS(SELECT 1 FROM customers cu WHERE cu.lead_id = l.id)) won,
        COALESCE((SELECT CAST(SUM(s.premium) AS DOUBLE) FROM sales s JOIN customers cu ON cu.id = s.customer_id WHERE cu.lead_id = l.id), 0) revenue
-     FROM leads l WHERE l.agency_id = ? AND l.created_at >= ? AND l.created_at < ? AND (l.source LIKE 'Facebook%' OR l.source LIKE 'Instagram%' OR l.meta_campaign_id IS NOT NULL)`,
+     FROM leads l WHERE l.agency_id = ? AND l.created_at >= ? AND l.created_at < ? AND (l.source = 'Meta' OR l.source LIKE 'Facebook%' OR l.source LIKE 'Instagram%' OR l.meta_campaign_id IS NOT NULL)`,
     [...NOT_REACHED, agencyId, start, end]);
 
   // Group Bliss leads by campaign (id when known, else the campaign name from older leads) and by ad.

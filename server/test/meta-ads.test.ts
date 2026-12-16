@@ -1,8 +1,8 @@
 // Meta Ads page: Meta's spend/leads per ad next to what those Facebook leads became in Bliss (with a fake Graph API).
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { db } from '../src/db/client.js';
-import { leads, notes, users } from '../src/db/schema.js';
+import { leadSources, leads, notes, users } from '../src/db/schema.js';
 import { insertReturning } from '../src/db/helpers.js';
 import { backfillLeadCampaigns, leadCount, syncMetaAds } from '../src/integrations/metaAds.js';
 import { ADMIN, MAYA, as } from './helpers.js';
@@ -62,6 +62,15 @@ describe('Meta Ads', () => {
     expect(auto.ads[0].bliss.leads).toBeGreaterThanOrEqual(1);
 
     expect((await admin.get('/api/meta-ads?from=2026-12-10&to=2026-12-01')).status).toBe(400);
+    // Reports: the Meta source's lead cost is the real ad spend for the dates, not leads × cost per lead.
+    await insertReturning(db, leads, { ...base, source: 'Meta', firstName: 'Meta', lastName: 'Lead', phone: '(651) 555-8804' });
+    const rep = await admin.get(`/api/reports?from=${yesterday}&to=${today}`);
+    const meta = rep.body.roi.find((x: { name: string }) => x.name === 'Meta');
+    expect(meta.costFrom).toBe('meta');
+    // $200 of Meta spend, plus days before Meta's numbers start at the source's cost per lead.
+    const src = (await db.query.leadSources.findFirst({ where: and(eq(leadSources.agencyId, maya.agencyId), eq(leadSources.name, 'Meta')) }))!;
+    expect((meta.cost - 200) % src.costPerLead).toBe(0);
+    expect(meta.costPerLead).toBe(Math.round((meta.cost / meta.leads) * 100) / 100);
     delete process.env.META_AD_ACCOUNT_ID; delete process.env.META_ADS_TOKEN;
   });
 });

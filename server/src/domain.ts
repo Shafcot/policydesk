@@ -113,6 +113,8 @@ export type AgencySettings = {
 };
 
 export type CallScript = { opening: string; objections: { q: string; a: string }[] };
+/** Lead source for Facebook and Instagram lead ads (one Meta ad account). */
+export const META_SOURCE = 'Meta';
 export const MENU_HOLD_MESSAGE = 'Please hold, let me get you connected with a representative.';
 export type PhoneMenuOption = { digit: string; label: string; userIds: string[] };
 export type PhoneMenu = {
