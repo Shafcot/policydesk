@@ -203,6 +203,9 @@ describe('main number phone menu', () => {
     const menu = await hook('inbound', { From: caller, To: MAIN, CallSid: callerSid });
     expect(menu.text).toContain('<Gather');
     expect(menu.text).toContain('For auto and home, press 1.');
+    // After the last option: the hold line, then 5 seconds to press a key before going to a representative.
+    expect(menu.text).toContain('For auto and home, press 1. Please hold, let me get you connected with a representative.');
+    expect(menu.text).toMatch(/timeout="5"/);
     const routed = await hook('menu?agency=' + maya.agencyId, { Digits: '1', From: caller, CallSid: callerSid });
     expect(routed.text).toMatch(/startConferenceOnEnter="false"/);
     const ring = log.find((o) => o[0] === 'call.create')!;

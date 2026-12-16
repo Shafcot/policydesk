@@ -113,6 +113,7 @@ export type AgencySettings = {
 };
 
 export type CallScript = { opening: string; objections: { q: string; a: string }[] };
+export const MENU_HOLD_MESSAGE = 'Please hold, let me get you connected with a representative.';
 export type PhoneMenuOption = { digit: string; label: string; userIds: string[] };
 export type PhoneMenu = {
   enabled: boolean;
@@ -120,6 +121,8 @@ export type PhoneMenu = {
   mainNumber: string;
   greeting: string;
   options: PhoneMenuOption[];
+  /** Said right after the last option; then the caller has 5 seconds to press a key before going to the default people. */
+  holdMessage?: string;
   /** Caller presses nothing: ring these users (empty = any available agent). */
   defaultUserIds: string[];
   afterHoursMessage: string;
@@ -174,6 +177,7 @@ export const DEFAULT_SETTINGS: AgencySettings = {
     mainNumber: '',
     greeting: 'Thanks for calling {agency}.',
     options: [],
+    holdMessage: MENU_HOLD_MESSAGE,
     defaultUserIds: [],
     afterHoursMessage: 'Thanks for calling {agency}. We’re closed right now. Please leave a message and we’ll call you back, or book a time with the link we’re texting you.',
   },

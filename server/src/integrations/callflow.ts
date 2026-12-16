@@ -5,6 +5,7 @@
 //   Inbound:  caller → /inbound (phone menu on the main number) → caller waits in the room → the agent's browser rings.
 //   Monitor:  admin's browser → /voice?monitor → joins muted (listen) or coaching the agent (whisper).
 //   Transfer: a third leg (another agent's browser or any number) joins the room; the first agent leaves.
+import { MENU_HOLD_MESSAGE } from '../domain.js';
 import express, { Router } from 'express';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
@@ -267,8 +268,10 @@ callWebhooks.post('/inbound', form, requireTwilioSignature, ah(async (req, res) 
       vr.say(fill(menu.afterHoursMessage, agencyName));
       return voicemailTwiml(vr, { agencyId, userId: lead?.agentId ?? null, from, callSid: sid, afterHours: true }), xml(res, vr);
     }
-    const g = vr.gather({ numDigits: 1, timeout: 6, action: `${base()}/webhooks/twilio/menu?agency=${agencyId}`, method: 'POST' });
-    g.say([fill(menu.greeting, agencyName), ...menu.options.filter((o) => o.digit && o.label).map((o) => `For ${o.label}, press ${o.digit}.`)].join(' '));
+    // Greeting, the options, then the hold line; the caller then has 5 seconds to press a key before going to a representative.
+    const g = vr.gather({ numDigits: 1, timeout: 5, action: `${base()}/webhooks/twilio/menu?agency=${agencyId}`, method: 'POST' });
+    const hold = (menu.holdMessage ?? MENU_HOLD_MESSAGE).trim();
+    g.say([fill(menu.greeting, agencyName), ...menu.options.filter((o) => o.digit && o.label).map((o) => `For ${o.label}, press ${o.digit}.`), ...(hold ? [fill(hold, agencyName)] : [])].join(' '));
     vr.redirect({ method: 'POST' }, `${base()}/webhooks/twilio/menu?agency=${agencyId}&none=1`);
     return xml(res, vr);
   }
