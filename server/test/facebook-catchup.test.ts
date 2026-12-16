@@ -32,5 +32,14 @@ describe('Facebook catch-up', () => {
     expect((await db.query.notes.findMany({ where: eq(notes.leadId, oldLead.id) })).some((n) => n.body.includes('Meta lead ID: L-old') && n.body.includes('Added late from Facebook'))).toBe(true);
     const again = await facebookCatchup(agency, new Date(Date.now() - 7 * 86400_000), graph);
     expect(again.added).toBe(0);
+    // The same person submits the form again: no second lead, but it's noted on their lead (once).
+    const repeat = async (path: string, token: string) => path.startsWith('f1/leads')
+      ? { data: [{ id: 'L-again', created_time: fresh, campaign_name: 'Home quotes', field_data: [field('full_name', 'Olive Late'), field('phone_number', '+16515550901')] }] }
+      : graph(path, token);
+    expect((await facebookCatchup(agency, new Date(Date.now() - 7 * 86400_000), repeat)).added).toBe(0);
+    await facebookCatchup(agency, new Date(Date.now() - 7 * 86400_000), repeat);
+    const repeats = (await db.query.notes.findMany({ where: eq(notes.leadId, oldLead.id) })).filter((n) => n.body.includes('Submitted again through Meta') && n.body.includes('Meta lead ID: L-again'));
+    expect(repeats).toHaveLength(1);
+    expect(await db.query.leads.findMany({ where: eq(leads.phone, oldLead.phone) })).toHaveLength(1);
   });
 });
