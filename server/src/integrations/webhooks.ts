@@ -6,7 +6,7 @@ import multer from 'multer';
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { agencies, callRecordings, leads, leadSources, notes, users } from '../db/schema.js';
-import { LINES } from '../domain.js';
+import { LINES, META_SOURCE } from '../domain.js';
 import { ah } from '../lib/http.js';
 import { createLead } from '../routes/leads.js';
 import { receiveReply } from '../services/inbound.js';
@@ -261,7 +261,7 @@ webhooks.post('/facebook', json, ah(async (req, res) => {
       const data = await graph(`${ch.value.leadgen_id}?fields=field_data,form_id,campaign_id,campaign_name,adset_id,ad_id,ad_name,platform,is_organic`) as MetaLead;
       if (data.error) { console.error('facebook lead fetch failed', data.error.message); continue; }
       const formName = data.form_id ? ((await graph(`${data.form_id}?fields=name`).catch(() => ({}))) as { name?: string }).name ?? '' : '';
-      const r = await intake(agencyId, 'Facebook Ads', metaLeadToLead(data, formName), { allowNoPhone: true, note: metaLeadNote(data, formName, ch.value.leadgen_id) });
+      const r = await intake(agencyId, META_SOURCE, metaLeadToLead(data, formName), { allowNoPhone: true, note: metaLeadNote(data, formName, ch.value.leadgen_id) });
       if (!r.ok) console.error('facebook lead not added:', r.reason, ch.value.leadgen_id);
       // Remember which campaign and ad it came from, for the Meta Ads page.
       else if ('id' in r && r.id) await db.update(leads).set({ metaCampaignId: data.campaign_id ?? null, metaCampaignName: data.campaign_name ?? null, metaAdsetId: data.adset_id ?? null, metaAdId: data.ad_id ?? null, metaAdName: data.ad_name ?? null }).where(eq(leads.id, r.id));

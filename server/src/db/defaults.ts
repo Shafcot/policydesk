@@ -21,7 +21,7 @@ export const CADENCE_TEMPLATES: { channel: 'sms' | 'email'; name: string; subjec
 ];
 
 /** [name, isVendor] */
-export const DEFAULT_SOURCES = [['Facebook Ads', false], ['Google Ads', false], ['EverQuote', true], ['MediaAlpha', true], ['Website Form', false], ['Referral', false], ['Instagram', false]] as const;
+export const DEFAULT_SOURCES = [['Meta', false], ['Google Ads', false], ['EverQuote', true], ['MediaAlpha', true], ['Website Form', false], ['Referral', false]] as const;
 
 type Exec = DB | Parameters<Parameters<DB['transaction']>[0]>[0];
 

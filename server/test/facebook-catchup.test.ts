@@ -26,7 +26,7 @@ describe('Facebook catch-up', () => {
     const r = await facebookCatchup(agency, new Date(Date.now() - 7 * 86400_000), graph);
     expect(r).toMatchObject({ pages: ['Farmers Page'], found: 2, added: 2 });
     const oldLead = (await db.query.leads.findFirst({ where: eq(leads.email, 'olive@example.com') }))!;
-    expect(oldLead.source).toBe('Facebook Ads');
+    expect(oldLead.source).toBe('Meta');
     expect(oldLead.automation).toBeNull();
     expect(Math.abs(new Date(oldLead.createdAt).getTime() - new Date(old).getTime())).toBeLessThan(2000);
     expect((await db.query.notes.findMany({ where: eq(notes.leadId, oldLead.id) })).some((n) => n.body.includes('Meta lead ID: L-old') && n.body.includes('Added late from Facebook'))).toBe(true);

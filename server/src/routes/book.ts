@@ -4,7 +4,8 @@ import { and, asc, desc, eq, gt, gte, like, lt, or, sql, type SQL } from 'drizzl
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { agencies, calls, customers, leads, leadSources, policies, sales, users } from '../db/schema.js';
-import { LINES, lineType, NOT_REACHED } from '../domain.js';
+import { LINES, lineType, META_SOURCE, NOT_REACHED } from '../domain.js';
+import { enabled } from '../integrations/settings.js';
 import { ah, badRequest, notFound } from '../lib/http.js';
 import { isManager, type AuthedRequest } from '../middleware/auth.js';
 import { getSettings } from '../services/rules.js';
@@ -244,6 +245,24 @@ bookRouter.get('/reports', ah<AuthedRequest>(async (req, res) => {
   const team = await salesTeam(req.user.agencyId);
   const scopedTeam = agentId ? team.filter((u) => u.id === agentId) : team;
 
+  // Meta (Facebook + Instagram) lead cost = the real ad spend Bliss pulls from Meta for these dates. Days before Meta's
+  // numbers start fall back to the cost per lead set on the source.
+  const metaCost = await (async () => {
+    if (agentId || !enabled.metaAds()) return null;
+    const tz = (await getSettings(req.user.agencyId)).timezone;
+    const day = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: tz });
+    const [[r]] = await db.execute(sql`select cast(coalesce(sum(case when day >= ${day(from)} and day < ${day(until)} then spend end), 0) as double) spend, min(day) first
+      from meta_ad_stats where agency_id = ${req.user.agencyId}`) as unknown as [[{ spend: number; first: string | Date | null }]];
+    if (!r?.first) return null;
+    const first = typeof r.first === 'string' ? r.first.slice(0, 10) : day(new Date(r.first));
+    const [fy, fm, fd] = first.split('-').map(Number);
+    const firstUtc = zonedToUtc(fy, fm, fd, 0, 0, tz);
+    const [[older]] = firstUtc > from
+      ? await db.execute(sql`select count(*) n from leads where agency_id = ${req.user.agencyId} and source = ${META_SOURCE} and created_at >= ${from} and created_at < ${firstUtc < until ? firstUtc : until}`) as unknown as [[{ n: number }]]
+      : [[{ n: 0 }]];
+    return { spend: Number(r.spend), olderLeads: Number(older?.n ?? 0) };
+  })();
+
 
   res.json({
     from: from.toISOString(), to: until.toISOString(),
@@ -252,8 +271,11 @@ bookRouter.get('/reports', ah<AuthedRequest>(async (req, res) => {
     byCarrier: byCarrier.map((r) => ({ name: r.key, premium: Number(r.total), sold: r.n })).sort((a, b) => b.premium - a.premium),
     roi: sources.filter((s) => !s.hidden).map((s) => {
       const l = leadsBySource.find((x) => x.key === s.name); const rev = Number(bySource.find((x) => x.key === s.name)?.total ?? 0);
-      const leadsN = l?.n ?? 0; const cost = leadsN * s.costPerLead;
-      return { name: s.name, vendor: s.isVendor, leads: leadsN, badLeads: Number(l?.bad ?? 0), goodLeads: leadsN - Number(l?.bad ?? 0), costPerLead: s.costPerLead, cost, won: l?.won ?? 0, conversion: leadsN ? Math.round(((l?.won ?? 0) / leadsN) * 100) : 0, revenue: rev, roi: cost ? Math.round(((rev * ROI_SHARE - cost) / cost) * 100) : null };
+      const leadsN = l?.n ?? 0;
+      const fromMeta = s.name === META_SOURCE && !!metaCost;
+      const cost = fromMeta ? Math.round((metaCost.spend + metaCost.olderLeads * s.costPerLead) * 100) / 100 : leadsN * s.costPerLead;
+      const cpl = fromMeta ? (leadsN ? Math.round((cost / leadsN) * 100) / 100 : 0) : s.costPerLead;
+      return { name: s.name, vendor: s.isVendor, costFrom: fromMeta ? 'meta' : 'source', leads: leadsN, badLeads: Number(l?.bad ?? 0), goodLeads: leadsN - Number(l?.bad ?? 0), costPerLead: cpl, cost, won: l?.won ?? 0, conversion: leadsN ? Math.round(((l?.won ?? 0) / leadsN) * 100) : 0, revenue: rev, roi: cost ? Math.round(((rev * ROI_SHARE - cost) / cost) * 100) : null };
     }),
     agents: scopedTeam.map((u) => {
       const s = byAgent.find((x) => x.agentId === u.id); const c = perfCalls.find((x) => x.userId === u.id); const l = leadsByAgent.find((x) => x.agentId === u.id);
