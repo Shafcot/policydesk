@@ -131,12 +131,12 @@ export function Dialer() {
           {isAdmin && <LiveCalls />}
           <MissedCalls onCall={(n) => void dial(n)} />
           <Voicemails onCall={(n) => void dial(n)} />
-          <section className="panel"><div className="panel-h"><h3>Call schedule</h3></div><div className="panel-b">
+          <section className="panel"><div className="panel-h"><h2>Call schedule</h2></div><div className="panel-b">
             <div className="kv"><div><span>Day 1 attempts</span><b className="num">{st?.attemptsDay1 ?? '—'}</b></div><div><span>Then per day</span><b className="num">{st?.attemptsPerDay ?? '—'}</b></div><div><span>Max attempts before Recycled</span><b className="num">{st?.maxAttempts ?? '—'}</b></div><div><span>Retry gap</span><b className="num">{st ? `${st.retryHours}h` : '—'}</b></div><div><span>Gap between power-dialer calls</span><b className="num">{st ? `${st.dialerDelaySec ?? 20}s` : '—'}</b></div></div>
             <p className="help" style={{ marginTop: 10 }}>Unreached numbers go back in the queue next shift. New leads jump to the front of the queue.</p>
           </div></section>
         </div>
-        <section className="panel">
+        <section className="panel dial-queue">
           <div className="panel-h"><h2>Queue</h2><small className="muted">{items.length} leads</small></div>
           <div className="panel-b" style={{ paddingTop: 0, paddingBottom: 8 }}>
             <div className="seg" role="radiogroup" aria-label="Whose leads">
@@ -144,6 +144,7 @@ export function Dialer() {
               <button role="radio" aria-checked={c.queueMine} className={c.queueMine ? 'on' : ''} onClick={() => c.setQueueMine(true)}>My leads</button>
             </div>
           </div>
+          <div className="dial-queue-list">
           {BUCKETS.map(([k, n]) => {
             const list = items.filter((x) => x.bucket === k);
             return (
@@ -160,6 +161,7 @@ export function Dialer() {
               </div>
             );
           })}
+          </div>
         </section>
       </div>
       {speed && <SpeedDial onClose={() => setSpeed(false)} onCall={(l) => { setSpeed(false); void c.callLead(l); }} onDial={(n) => { setSpeed(false); void c.callNumber(n).then((e) => { if (e) toast(e, 'alert'); }); }} />}
@@ -223,7 +225,7 @@ function MissedCalls({ onCall }: { onCall: (n: string) => void }) {
   const shown = all ? list : list.slice(0, 6);
   return (
     <section className="panel">
-      <div className="panel-h"><h3>Missed calls</h3>{open > 0 && <span className="tag">{open} not called back</span>}</div>
+      <div className="panel-h"><h2>Missed calls</h2>{open > 0 && <span className="tag">{open} not called back</span>}</div>
       {q.isLoading ? <div className="panel-b"><small className="muted">Loading…</small></div>
         : !list.length ? <div className="panel-b"><small className="muted">No missed calls in the last 30 days.</small></div>
         : <>
@@ -252,7 +254,7 @@ function Voicemails({ onCall }: { onCall: (n: string) => void }) {
   const fresh = list.filter((v) => !v.heardAt).length;
   return (
     <section className="panel">
-      <div className="panel-h"><h3>Voicemails</h3>{fresh > 0 && <span className="tag">{fresh} new</span>}</div>
+      <div className="panel-h"><h2>Voicemails</h2>{fresh > 0 && <span className="tag">{fresh} new</span>}</div>
       <div className="list">{list.slice(0, 6).map((v) => (
         <div className={`li ${v.heardAt ? '' : 'unread'}`} key={v.id}>
           <div className="grow"><b>{v.leadName ?? pretty(v.fromNumber)}</b><small>{ago(v.createdAt)} · {dur(v.durationSec)}{isAdmin ? ` · for ${v.userName ?? 'the agency'}` : ''}</small>
