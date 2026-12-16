@@ -198,6 +198,8 @@ textarea.input{resize:vertical;min-height:70px}
 /* lists */
 .list{display:grid}
 .li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);min-width:0}
+/* A list straight inside a card (no padded body around it) keeps the card's side margin. */
+.panel>.list>.li{padding-inline:16px}
 .li:last-child{border-bottom:0}
 .li .grow{flex:1;min-width:0}
 .li .grow b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -297,6 +299,11 @@ details.transcript summary{cursor:pointer;font-size:12.5px;font-weight:600;color
 .rec::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--bad);animation:pulse 1.4s infinite}
 @keyframes pulse{50%{opacity:.35}}
 .call-timer{font-family:var(--f-mono);font-size:30px;font-weight:600}
+/* Dialer: the Queue stays in view beside the call screen and scrolls inside itself, so neither column runs empty. */
+@media (min-width:1101px){
+  .dial-queue{position:sticky;top:78px;max-height:calc(100vh - 94px);max-height:calc(100dvh - 94px);display:flex;flex-direction:column}
+  .dial-queue .dial-queue-list{overflow-y:auto;min-height:0;flex:1}
+}
 .q-bucket{padding:8px 16px;background:var(--sunk);border-block:1px solid var(--line);display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
 .q-item{display:flex;align-items:center;gap:10px;padding:9px 16px;border-bottom:1px solid var(--line)}
 .q-item.next{background:color-mix(in srgb,var(--accent) 10%,transparent)}
