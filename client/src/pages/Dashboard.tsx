@@ -126,15 +126,15 @@ function AdminDash({ d }: { d: Dash }) {
 function AgentDash({ d }: { d: Dash }) {
   const { me } = useMe();
   const open = useOpenLead();
-  const queue = useQuery({ queryKey: ['queue'], queryFn: () => api<QueueItem[]>('/leads/queue/mine') });
-  const q = queue.data ?? [];
-  const cnt = (b: QueueItem['bucket']) => q.filter((x) => x.bucket === b).length;
+  const queue = useQuery({ queryKey: ['queue', 'dash'], queryFn: () => api<{ counts: Record<QueueItem['bucket'], number>; total: number; items: QueueItem[] }>('/leads/queue/mine?v=2&limit=6') });
+  const q = queue.data?.items ?? [];
+  const cnt = (b: QueueItem['bucket']) => (queue.data?.counts[b] ?? 0).toLocaleString();
   const label = { new: 'New lead', callback: 'Call-back', followup: 'Follow-up', retry: 'Retry' };
   const t = d.myTarget!;
   return (
     <>
       <div className="hero-dial">
-        <div><h1>Ready to dial, {me.name.split(' ')[0]}?</h1><p>{q.length} leads in your queue · {d.callsToday} of {me.minCallsPerDay}–{me.maxCallsPerDay} calls made today</p>
+        <div><h1>Ready to dial, {me.name.split(' ')[0]}?</h1><p>{(queue.data?.total ?? 0).toLocaleString()} leads in your queue · {d.callsToday} of {me.minCallsPerDay}–{me.maxCallsPerDay} calls made today</p>
           <div className="qcounts"><div><b>{cnt('new')}</b><small>New leads</small></div><div><b>{cnt('callback')}</b><small>Call-backs due</small></div><div><b>{cnt('followup')}</b><small>Follow-ups today</small></div><div><b>{cnt('retry')}</b><small>No-answer retries</small></div></div></div>
         <Link className="btn accent lg" to="/dialer"><Icon name="phone" />Start dialing</Link>
       </div>

@@ -8,6 +8,7 @@ import { Modal } from './ui';
 
 const FIELDS = [
   ['firstName', 'First name'], ['lastName', 'Last name'], ['name', 'Full name'], ['phone', 'Phone'], ['email', 'Email'], ['company', 'Company'],
+  ['address', 'Street address'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP code'],
   ['line', 'Line of insurance'], ['source', 'Lead source'], ['stage', 'Stage'], ['agentEmail', 'Agent email'], ['notes', 'Notes'], ['createdAt', 'Created date'],
 ] as const;
 type Field = (typeof FIELDS)[number][0];
@@ -20,6 +21,9 @@ const GUESS: Record<Field, string[]> = {
   line: ['line', 'line of business', 'lob', 'product', 'policy type', 'insurance type'], source: ['source', 'lead source', 'vendor', 'campaign'],
   stage: ['stage', 'status', 'pipeline stage', 'lead status'], agentEmail: ['agent email', 'assigned to', 'owner email', 'producer email', 'assigned user email'],
   notes: ['notes', 'note', 'comments', 'description'], createdAt: ['created', 'created at', 'date created', 'created date', 'date added'],
+  address: ['address', 'street', 'street address', 'address 1', 'address1', 'address line 1', 'mailing address', 'property address', 'home address', 'location address'],
+  city: ['city', 'town', 'mailing city', 'property city'], state: ['state', 'st', 'state code', 'province', 'region', 'mailing state'],
+  zip: ['zip', 'zip code', 'zipcode', 'postal code', 'postal', 'postcode', 'mailing zip'],
 };
 
 export function ImportLeads({ onClose }: { onClose: () => void }) {
@@ -74,10 +78,10 @@ export function ImportLeads({ onClose }: { onClose: () => void }) {
               ))}
               <div className="field"><label htmlFor="imp-source">Source when the file has none</label><input id="imp-source" className="input" list="imp-sources" value={source} onChange={(e) => setSource(e.target.value)} /><datalist id="imp-sources">{(lookups.data?.sources ?? []).map((s) => <option key={s.id} value={s.name} />)}</datalist></div>
             </div>
-            <label className="check"><input type="checkbox" checked={autoAssign} onChange={(e) => setAutoAssign(e.target.checked)} />Auto-assign leads without an agent email</label>
+            <label className="check"><input type="checkbox" checked={autoAssign} onChange={(e) => setAutoAssign(e.target.checked)} />Auto-assign leads without an agent email (shared out in turn, using Settings → Lead assignment)</label>
             <label className="check"><input type="checkbox" checked={runAutomations} onChange={(e) => setRunAutomations(e.target.checked)} />Start new-lead automations (welcome texts, drips) for imported leads</label>
             {!ok && <p className="optout">Map a phone column and a first-name or full-name column.</p>}
-            {ok && mapped[0] && <p className="help">First row: {mapped[0].firstName || mapped[0].name} {mapped[0].lastName} · {mapped[0].phone} · {mapped[0].line || 'Auto'}</p>}
+            {ok && mapped[0] && <p className="help">First row: {mapped[0].firstName || mapped[0].name} {mapped[0].lastName} · {mapped[0].phone} · {mapped[0].line || 'Auto'}{[mapped[0].address, mapped[0].city, [mapped[0].state, mapped[0].zip].filter(Boolean).join(' ')].filter(Boolean).length ? ` · ${[mapped[0].address, mapped[0].city, [mapped[0].state, mapped[0].zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')}` : ''}</p>}
           </>}
         </>
       )}

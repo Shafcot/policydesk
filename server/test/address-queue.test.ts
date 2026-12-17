@@ -32,36 +32,41 @@ describe('power dialer queue', () => {
     const old = (await admin.post('/api/leads', { firstName: 'Old', lastName: 'Lead', phone: freshPhone(), line: 'Auto', source: 'Referral' })).body;
     await db.update(leads).set({ agentId: await userId(ADMIN), createdAt: new Date(Date.now() - 200 * 864e5), stage: 'new', attempts: 0, lastAttemptAt: null, lastCallById: null }).where(eq(leads.id, old.id));
     const maya = await as(MAYA);
-    const all = (await maya.get('/api/leads/queue/mine')).body as { lead: { id: string; agentId: string | null }; bucket: string }[];
+    const all = (await maya.get('/api/leads/queue/mine?limit=1000')).body as { lead: { id: string; agentId: string | null }; bucket: string }[];
     expect(all.some((x) => x.lead.id === old.id)).toBe(true);
     const mayaId = await userId(MAYA);
     const news = all.filter((x) => x.bucket === 'new');
     const firstOther = news.findIndex((x) => x.lead.agentId !== mayaId);
     const lastMine = news.map((x) => x.lead.agentId === mayaId).lastIndexOf(true);
     if (firstOther >= 0 && lastMine >= 0) expect(lastMine).toBeLessThan(firstOther);
-    const mine = (await maya.get('/api/leads/queue/mine?mine=1')).body as { lead: { agentId: string } }[];
+    const mine = (await maya.get('/api/leads/queue/mine?mine=1&limit=1000')).body as { lead: { agentId: string } }[];
     expect(mine.every((x) => x.lead.agentId === mayaId)).toBe(true);
+    // The screens get counts plus the next few in each group (not the whole book).
+    const v2 = (await maya.get('/api/leads/queue/mine?v=2&limit=3')).body as { counts: Record<string, number>; total: number; items: { bucket: string }[] };
+    expect(v2.counts.new).toBe(news.length);
+    expect(v2.items.filter((x) => x.bucket === 'new').length).toBe(Math.min(3, news.length));
+    expect(v2.total).toBe(Object.values(v2.counts).reduce((t, n) => t + n, 0));
   });
 
   it('skips a lead a teammate called in the last few minutes', async () => {
     const admin = await as(ADMIN);
     const l = (await admin.post('/api/leads', { firstName: 'Just', lastName: 'Called', phone: freshPhone(), line: 'Auto', source: 'Referral' })).body;
     await db.update(leads).set({ stage: 'attempted', attempts: 1, lastAttemptAt: new Date(), lastCallById: await userId(DANIEL) }).where(eq(leads.id, l.id));
-    const q = (await (await as(MAYA)).get('/api/leads/queue/mine')).body as { lead: { id: string } }[];
+    const q = (await (await as(MAYA)).get('/api/leads/queue/mine?limit=1000')).body as { lead: { id: string } }[];
     expect(q.some((x) => x.lead.id === l.id)).toBe(false);
   });
 
   it('also skips a lead the user just called themselves', async () => {
     const l = (await (await as(ADMIN)).post('/api/leads', { firstName: 'Own', lastName: 'Recall', phone: freshPhone(), line: 'Auto', source: 'Referral' })).body;
     await db.update(leads).set({ stage: 'attempted', attempts: 1, lastAttemptAt: new Date(), lastCallById: await userId(MAYA) }).where(eq(leads.id, l.id));
-    const q = (await (await as(MAYA)).get('/api/leads/queue/mine')).body as { lead: { id: string } }[];
+    const q = (await (await as(MAYA)).get('/api/leads/queue/mine?limit=1000')).body as { lead: { id: string } }[];
     expect(q.some((x) => x.lead.id === l.id)).toBe(false);
   });
 
   it('leaves out a booked lead until the appointment is cancelled', async () => {
     const admin = await as(ADMIN);
     const l = (await admin.post('/api/leads', { firstName: 'Booked', lastName: 'Lead', phone: freshPhone(), line: 'Auto', source: 'Referral' })).body;
-    const inQueue = async () => ((await (await as(MAYA)).get('/api/leads/queue/mine')).body as { lead: { id: string } }[]).some((x) => x.lead.id === l.id);
+    const inQueue = async () => ((await (await as(MAYA)).get('/api/leads/queue/mine?limit=1000')).body as { lead: { id: string } }[]).some((x) => x.lead.id === l.id);
     expect(await inQueue()).toBe(true);
     const appt = (await admin.post('/api/appointments', { leadId: l.id, startsAt: new Date(Date.now() + 2 * 86400_000).toISOString(), type: 'Quote review' })).body;
     expect(await inQueue()).toBe(false);

@@ -63,24 +63,35 @@ export async function callsTodayByUser(agencyId: string, x: Exec = db): Promise<
  * Skips offline / at-limit agents per settings. Returns null when nobody matches (lead stays in intake).
  */
 export async function pickAgent(lead: Pick<Lead, 'agencyId' | 'line'>, x: Exec = db): Promise<User | null> {
+  return (await assignmentPool(lead, x))[0] ?? null;
+}
+
+/**
+ * The agents a new lead can go to under the agency's assignment rule, next-in-turn first (whoever got a lead longest ago).
+ * `bulk` (spreadsheet imports, backend assignment): leads are worked later, so who is online or at today's call limit
+ * right now doesn't matter; every eligible agent takes a turn.
+ */
+export async function assignmentPool(lead: Pick<Lead, 'agencyId' | 'line'>, x: Exec = db, opts: { bulk?: boolean } = {}): Promise<User[]> {
   const st = await getSettings(lead.agencyId, x);
-  if (st.assignRule === 'none') return null; // leads stay unassigned until someone takes them
+  if (st.assignRule === 'none') return []; // leads stay unassigned until someone takes them
   let pool = await x.query.users.findMany({ where: and(eq(users.agencyId, lead.agencyId), eq(users.role, 'agent'), eq(users.active, true)) });
   pool = pool.filter((u) => !u.inviteToken);
-  if (st.skipOffline) pool = pool.filter((u) => u.status !== 'offline');
-  if (st.assignRule === 'availability') pool = pool.filter((u) => u.status === 'available');
   if (st.assignRule === 'line') pool = pool.filter((u) => u.lines.includes(lead.line));
-  if (st.skipAtLimit) {
-    const today = await callsTodayByUser(lead.agencyId, x);
-    pool = pool.filter((u) => (today.get(u.id) ?? 0) < u.maxCallsPerDay);
+  if (!opts.bulk) {
+    if (st.skipOffline) pool = pool.filter((u) => u.status !== 'offline');
+    if (st.assignRule === 'availability') pool = pool.filter((u) => u.status === 'available');
+    if (st.skipAtLimit) {
+      const today = await callsTodayByUser(lead.agencyId, x);
+      pool = pool.filter((u) => (today.get(u.id) ?? 0) < u.maxCallsPerDay);
+    }
   }
-  if (!pool.length) return null;
+  if (!pool.length) return [];
   const last = await x
     .select({ agentId: leads.agentId, at: max(leads.createdAt) })
     .from(leads).where(inArray(leads.agentId, pool.map((u) => u.id))).groupBy(leads.agentId);
   const lastAt = new Map(last.map((r) => [r.agentId!, r.at ? new Date(r.at).getTime() : 0]));
   pool.sort((a, b) => (lastAt.get(a.id) ?? 0) - (lastAt.get(b.id) ?? 0));
-  return pool[0];
+  return pool;
 }
 
 export async function setStage(x: Exec, lead: Lead, stage: Stage, actor: { id: string | null; name: string }, why?: string) {

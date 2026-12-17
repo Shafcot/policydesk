@@ -4,7 +4,7 @@ import request from 'supertest';
 import twilio from 'twilio';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../src/db/client.js';
-import { agencies, callRecordings, calls, leads, liveCalls, messages, notes, users, voicemails } from '../src/db/schema.js';
+import { agencies, callRecordings, calls, leads, liveCalls, messages, notes, phoneNumbers, users, voicemails } from '../src/db/schema.js';
 import { DEFAULT_SETTINGS } from '../src/domain.js';
 import { setTwilioClientForTests } from '../src/integrations/twilio.js';
 import { ADMIN, DANIEL, MAYA, app, as } from './helpers.js';
@@ -236,6 +236,18 @@ describe('main number phone menu', () => {
     expect(r.text).toContain('<Record');
     expect(log.some((o) => o[0] === 'call.create')).toBe(false);
     await db.update(users).set({ status: 'available' }).where(eq(users.id, maya.id));
+  });
+
+  it('plays the menu on every Bliss number when "use on every number" is on', async () => {
+    const maya = await user(MAYA);
+    const other = '+15125550177';
+    await db.insert(phoneNumbers).values({ agencyId: maya.agencyId, number: other, label: 'Direct line' }).catch(() => undefined);
+    await setSettings({ ...open24, phoneMenu: { ...DEFAULT_SETTINGS.phoneMenu, enabled: true, mainNumber: MAIN, options: [{ digit: '1', label: 'sales', userIds: [maya.id] }] } });
+    expect((await hook('inbound', { From: '+14155550170', To: other, CallSid: sid() })).text).not.toContain('<Gather');
+    await setSettings({ ...open24, phoneMenu: { ...DEFAULT_SETTINGS.phoneMenu, enabled: true, mainNumber: MAIN, allNumbers: true, options: [{ digit: '1', label: 'sales', userIds: [maya.id] }] } });
+    expect((await hook('inbound', { From: '+14155550171', To: other, CallSid: sid() })).text).toContain('For sales, press 1.');
+    await db.delete(phoneNumbers).where(eq(phoneNumbers.number, other));
+    await setSettings({ ...open24, phoneMenu: { ...DEFAULT_SETTINGS.phoneMenu, enabled: true, mainNumber: MAIN, options: [{ digit: '1', label: 'sales', userIds: [maya.id] }] } });
   });
 
   it('after hours: message + voicemail, no ringing', async () => {
