@@ -259,7 +259,9 @@ callWebhooks.post('/inbound', form, requireTwilioSignature, ah(async (req, res) 
   const st = await getSettings(agencyId);
   const agencyName = await agencyLabel(agencyId);
   const menu = st.phoneMenu;
-  const isMain = menu.enabled && menu.mainNumber && toE164(menu.mainNumber) === to;
+  // The menu answers the main number, or every Bliss number when "use it on every number" is on.
+  const onBlissNumber = !!num || !!(await db.query.users.findFirst({ where: eq(users.twilioNumber, to) }));
+  const isMain = menu.enabled && ((menu.allNumbers && onBlissNumber) || (!!menu.mainNumber && toE164(menu.mainNumber) === to));
   const lead = await leadByPhone(from, agencyId);
   const sid = String(req.body.CallSid ?? '');
 

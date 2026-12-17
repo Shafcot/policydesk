@@ -8,7 +8,7 @@ import { markBad } from '../services/badleads.js';
 import { ah, badRequest, forbidden } from '../lib/http.js';
 import { isManager, requireAdmin, type AuthedRequest } from '../middleware/auth.js';
 import { assertCanCall, getViewableLead, getVisibleLead, viewScope } from '../services/scope.js';
-import { getSettings, notify, pickAgent, recordCall, setStage } from '../services/rules.js';
+import { assignmentPool, getSettings, notify, pickAgent, recordCall, setStage } from '../services/rules.js';
 import { fire, stopRuns } from '../services/automation.js';
 import { emitLead } from '../services/realtime.js';
 import { insertReturning } from '../db/helpers.js';
@@ -295,38 +295,48 @@ leadsRouter.post('/:id/notes', ah<AuthedRequest>(async (req, res) => {
   res.status(201).json({ ...n, userName: req.user.name });
 }));
 
-/** Queue for the power dialer, in SOW order: new → call-backs due → follow-ups due today → no-answer retries. */
+/**
+ * Queue for the power dialer, in SOW order: new → call-backs due → follow-ups due today → no-answer retries.
+ * The database picks and sorts each group and sends the counts plus the next leads in each (not the whole book:
+ * every open Bliss screen refreshes this every 30 seconds). `?v=2` returns { counts, total, items }.
+ */
+const QUEUE_PER_BUCKET = 50;
 leadsRouter.get('/queue/mine', ah<AuthedRequest>(async (req, res) => {
   const st = await getSettings(req.user.agencyId);
   const eod = new Date(localAt(st.timezone, 1, 0, 0).getTime() - 1); // end of today, agency time
   const now = Date.now();
   // Everyone dials the whole agency's leads (old ones included). `?mine=1` limits it to the user's own.
   const mine = req.query.mine === '1' || req.query.mine === 'true';
-  const me = req.user.id, recent = Date.now() - 15 * 60e3;
-  // The database narrows it to leads that can be in a bucket (the same rules as below), so big books stay fast.
+  const me = req.user.id, recent = new Date(now - 15 * 60e3);
   const retryBefore = new Date(now - st.retryHours * 3600e3);
-  const rows = (await db.select().from(leads).where(and(viewScope(req.user), ...(mine ? [eq(leads.agentId, req.user.id)] : []), isNull(leads.badReason), sql`${leads.phone} <> ''`,
-    or(isNull(leads.lockedById), eq(leads.lockedById, me)), or(isNull(leads.lastAttemptAt), lt(leads.lastAttemptAt, new Date(recent))),
-    // Booked: a lead with an upcoming appointment stays out of the queue. It comes back if the appointment is
-    // cancelled or marked no-show, or once its time has come (a booked call-back comes up when it's due).
-    sql`not exists (select 1 from ${appointments} ap where ap.lead_id = ${leads.id} and ap.status = 'scheduled' and ap.starts_at > now())`,
-    or(
-      and(eq(leads.stage, 'new'), lt(leads.attempts, st.attemptsDay1)),
-      and(inArray(leads.stage, ['followup', 'ready', 'quoted', 'requote']), isNotNull(leads.followUpAt), lte(leads.followUpAt, eod)),
-      and(eq(leads.stage, 'attempted'), lt(leads.attempts, st.maxAttempts), or(isNull(leads.lastAttemptAt), lt(leads.lastAttemptAt, retryBefore))),
-    ))))
-    // Skip leads someone is on a call with, or that anyone (the user included) called in the last 15 minutes,
-    // so nobody rings the same person twice in a row.
-    .filter((l) => (!l.lockedById || l.lockedById === me) && (!l.lastAttemptAt || +l.lastAttemptAt < recent));
-  const q: { bucket: string; lead: typeof rows[number] }[] = [];
-  rows.filter((l) => l.stage === 'new' && l.attempts < st.attemptsDay1).sort((a, b) => +b.createdAt - +a.createdAt).forEach((lead) => q.push({ bucket: 'new', lead }));
-  rows.filter((l) => l.stage === 'followup' && l.callbackRequested && l.followUpAt && +l.followUpAt <= +eod).sort((a, b) => +a.followUpAt! - +b.followUpAt!).forEach((lead) => q.push({ bucket: 'callback', lead }));
-  rows.filter((l) => ['followup', 'ready', 'quoted', 'requote'].includes(l.stage) && !l.callbackRequested && l.followUpAt && +l.followUpAt <= +eod).sort((a, b) => +a.followUpAt! - +b.followUpAt!).forEach((lead) => q.push({ bucket: 'followup', lead }));
-  rows.filter((l) => l.stage === 'attempted' && l.attempts < st.maxAttempts && (!l.lastAttemptAt || now - +l.lastAttemptAt > st.retryHours * 3600e3)).sort((a, b) => +(a.lastAttemptAt ?? 0) - +(b.lastAttemptAt ?? 0)).forEach((lead) => q.push({ bucket: 'retry', lead }));
+  // Skip leads someone is on a call with, or that anyone (the user included) called in the last 15 minutes, and
+  // booked leads (an upcoming appointment; they come back if it's cancelled, a no-show, or once its time comes).
+  const base = and(viewScope(req.user), ...(mine ? [eq(leads.agentId, me)] : []), isNull(leads.badReason), sql`${leads.phone} <> ''`,
+    or(isNull(leads.lockedById), eq(leads.lockedById, me)), or(isNull(leads.lastAttemptAt), lt(leads.lastAttemptAt, recent)),
+    sql`not exists (select 1 from ${appointments} ap where ap.lead_id = ${leads.id} and ap.status = 'scheduled' and ap.starts_at > now())`);
   // Within each group: the user's own leads first, then unassigned ones, then teammates'.
-  const rank = (l: typeof rows[number]) => (l.agentId === me ? 0 : l.agentId ? 2 : 1);
-  const order = ['new', 'callback', 'followup', 'retry'];
-  res.json(q.map((x, i) => ({ x, i })).sort((a, b) => order.indexOf(a.x.bucket) - order.indexOf(b.x.bucket) || rank(a.x.lead) - rank(b.x.lead) || a.i - b.i).map(({ x }) => x));
+  const rank = sql`case when ${leads.agentId} = ${me} then 0 when ${leads.agentId} is null then 1 else 2 end`;
+  const buckets = [
+    ['new', and(eq(leads.stage, 'new'), lt(leads.attempts, st.attemptsDay1)), [rank, desc(leads.createdAt)]],
+    ['callback', and(eq(leads.stage, 'followup'), eq(leads.callbackRequested, true), isNotNull(leads.followUpAt), lte(leads.followUpAt, eod)), [rank, asc(leads.followUpAt)]],
+    ['followup', and(inArray(leads.stage, ['followup', 'ready', 'quoted', 'requote']), eq(leads.callbackRequested, false), isNotNull(leads.followUpAt), lte(leads.followUpAt, eod)), [rank, asc(leads.followUpAt)]],
+    ['retry', and(eq(leads.stage, 'attempted'), lt(leads.attempts, st.maxAttempts), or(isNull(leads.lastAttemptAt), lt(leads.lastAttemptAt, retryBefore))), [rank, sql`coalesce(${leads.lastAttemptAt}, '1970-01-01')`]],
+  ] as const;
+  const per = Math.min(1000, Math.max(1, Number(req.query.limit) || QUEUE_PER_BUCKET));
+  const found = await Promise.all(buckets.map(async ([bucket, where, order]) => {
+    const w = and(base, where);
+    const [[{ n }], rows] = await Promise.all([
+      db.select({ n: sql<number>`count(*)` }).from(leads).where(w),
+      db.select().from(leads).where(w).orderBy(...order).limit(per),
+    ]);
+    return { bucket, n: Number(n), rows };
+  }));
+  const items = found.flatMap((b) => b.rows.map((lead) => ({ bucket: b.bucket, lead })));
+  if (req.query.v === '2') {
+    const counts = Object.fromEntries(found.map((b) => [b.bucket, b.n])) as Record<(typeof buckets)[number][0], number>;
+    return res.json({ counts, total: found.reduce((t, b) => t + b.n, 0), items });
+  }
+  res.json(items);
 }));
 
 /**
@@ -339,6 +349,7 @@ leadsRouter.post('/import', ah<AuthedRequest>(async (req, res) => {
     phone: z.string().max(40).optional(), email: z.string().max(200).optional(), company: z.string().max(160).optional(),
     line: z.string().max(40).optional(), source: z.string().max(80).optional(), stage: z.string().max(40).optional(),
     agentEmail: z.string().max(200).optional(), notes: z.string().max(5000).optional(), createdAt: z.string().max(40).optional(),
+    address: z.string().max(200).optional(), city: z.string().max(100).optional(), state: z.string().max(40).optional(), zip: z.string().max(20).optional(),
   });
   const b = z.object({ rows: z.array(Row).min(1).max(10000), defaultSource: z.string().min(1).max(80), autoAssign: z.boolean().default(true), runAutomations: z.boolean().default(false),
     /** Keep rows that have no phone number (e.g. email-only leads from an old CRM). They can't be called until a number is added. */
@@ -351,6 +362,7 @@ leadsRouter.post('/import', ah<AuthedRequest>(async (req, res) => {
   Object.entries({ 'new': 'new', 'contact attempted': 'attempted', 'needs follow-up': 'followup', 'follow up': 'followup', 'ready to quote': 'ready', 'quoted': 'quoted', 'won': 'won', 'sold': 'won', 'lost': 'lost', 'ready for re-quote': 'requote', 'recycled': 'recycled' } as const)
     .forEach(([k, v]) => stageByName.set(k as never, v));
   let duplicates = 0; const skipped: { row: number; reason: string }[] = [];
+  const turns = new Map<string, { pool: { id: string }[]; i: number }>();
   // Validate and map every row first, then write in bulk (large migrations send thousands of rows).
   const ready: { lead: typeof leads.$inferInsert; note: string }[] = [];
   for (const [i, r] of b.rows.entries()) {
@@ -373,12 +385,20 @@ leadsRouter.post('/import', ah<AuthedRequest>(async (req, res) => {
     const line = LINES.find((l) => l.toLowerCase() === (r.line ?? '').trim().toLowerCase()) ?? 'Auto';
     const stage = stageByName.get((r.stage ?? '').trim().toLowerCase() as never) ?? 'new';
     let agentId = team.find((u) => u.email.toLowerCase() === (r.agentEmail ?? '').trim().toLowerCase())?.id ?? null;
-    if (!agentId && b.autoAssign && stage !== 'won') agentId = (await pickAgent({ agencyId: req.user.agencyId, line }))?.id ?? null;
+    // Auto-assign: the agency's rule (e.g. round robin), taking turns across the whole file.
+    if (!agentId && b.autoAssign && stage !== 'won') {
+      const turn = turns.get(line) ?? { pool: await assignmentPool({ agencyId: req.user.agencyId, line }, db, { bulk: true }), i: 0 };
+      turns.set(line, turn);
+      agentId = turn.pool.length ? turn.pool[turn.i++ % turn.pool.length].id : null;
+    }
+    const custom: Record<string, string> = {};
+    for (const k of ['address', 'city', 'state', 'zip'] as const) { const v = (r[k] ?? '').trim(); if (v) custom[k] = v; }
     const created = r.createdAt && !Number.isNaN(Date.parse(r.createdAt)) ? new Date(r.createdAt) : new Date();
     ready.push({
       lead: {
         agencyId: req.user.agencyId, firstName: firstName.slice(0, 80), lastName: (lastName || '-').slice(0, 80), phone: hasPhone ? phone : '', email: r.email?.trim() || null,
         company: r.company?.trim() || null, line, type: lineType(line), source: r.source?.trim() || b.defaultSource, stage, agentId, createdAt: created, stageChangedAt: created,
+        ...(Object.keys(custom).length ? { custom } : {}),
       },
       note: `Imported from ${b.defaultSource}.${r.notes ? `\n\n${r.notes}` : ''}`,
     });

@@ -134,6 +134,7 @@ const SettingsPatch = z.object({
     options: z.array(z.object({ digit: z.string().regex(/^[0-9]$/), label: z.string().trim().min(1).max(60), userIds: z.array(z.string().uuid()).max(20) })).max(9)
       .refine((o) => new Set(o.map((x) => x.digit)).size === o.length, 'Each menu option needs its own key'),
     holdMessage: z.string().trim().max(300).optional(),
+    allNumbers: z.boolean().optional(),
     defaultUserIds: z.array(z.string().uuid()).max(20),
     afterHoursMessage: z.string().max(500),
   }),

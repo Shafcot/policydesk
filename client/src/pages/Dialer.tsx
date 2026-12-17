@@ -82,7 +82,7 @@ export function Dialer() {
                   ? <div className="row" style={{ gap: 8 }}>
                     {c.nextIn != null && <button className="btn accent lg" onClick={c.callNextNow}><Icon name="phone" className="sm" />Call now</button>}
                     <button className="btn lg" onClick={() => c.setAuto(false)}><Icon name="pause" className="sm" />Pause dialing</button></div>
-                  : <button className="btn accent lg" disabled={!items.length} onClick={() => c.setAuto(true)}><Icon name="play" className="sm fill" />Start dialing · {items.length} in queue</button>}
+                  : <button className="btn accent lg" disabled={!items.length} onClick={() => c.setAuto(true)}><Icon name="play" className="sm fill" />Start dialing · {c.queueTotal.toLocaleString()} in queue</button>}
                 {!isSuperAdmin && <div style={{ width: 'min(360px,100%)' }}><div className="row between"><small className="muted">Calls today</small><small className="num">{calls} · min {me.minCallsPerDay} · max {me.maxCallsPerDay}</small></div><Bar value={pct(calls, me.maxCallsPerDay)} /></div>}
                 {c.voiceReady && <small className="help">Calling from {me.twilioNumber ? pretty(me.twilioNumber) : 'the agency’s default number'}</small>}
               </div>
@@ -137,7 +137,7 @@ export function Dialer() {
           </div></section>
         </div>
         <section className="panel dial-queue">
-          <div className="panel-h"><h2>Queue</h2><small className="muted">{items.length} leads</small></div>
+          <div className="panel-h"><h2>Queue</h2><small className="muted">{c.queueTotal.toLocaleString()} leads</small></div>
           <div className="panel-b" style={{ paddingTop: 0, paddingBottom: 8 }}>
             <div className="seg" role="radiogroup" aria-label="Whose leads">
               <button role="radio" aria-checked={!c.queueMine} className={!c.queueMine ? 'on' : ''} onClick={() => c.setQueueMine(false)}>All leads</button>
@@ -149,7 +149,7 @@ export function Dialer() {
             const list = items.filter((x) => x.bucket === k);
             return (
               <div key={k}>
-                <div className="q-bucket"><span>{n}</span><span>{list.length}</span></div>
+                <div className="q-bucket"><span>{n}</span><span>{c.queueCounts[k].toLocaleString()}</span></div>
                 {list.slice(0, 8).map((x) => (
                   <div key={x.lead.id} className={`q-item ${items[0] === x ? 'next' : ''}`}>
                     <div className="grow" style={{ cursor: 'pointer' }} onClick={() => openLead(x.lead.id)}><b>{fullName(x.lead)}</b><small>{LABEL[x.bucket]}{x.bucket === 'callback' && x.lead.followUpAt ? ` ${ftime(x.lead.followUpAt)}` : ''} · {x.lead.line}</small></div>
@@ -157,7 +157,7 @@ export function Dialer() {
                     <button className="icon-btn call sm" disabled={(!!a && a.state !== 'ended') || c.busy} onClick={() => void c.callLead(x.lead)} aria-label={`Call ${fullName(x.lead)}`}><Icon name="phone" className="sm" /></button>
                   </div>
                 ))}
-                {list.length > 8 && <div className="q-item"><small className="muted">+{list.length - 8} more</small></div>}
+                {c.queueCounts[k] > 8 && <div className="q-item"><small className="muted">+{(c.queueCounts[k] - Math.min(8, list.length)).toLocaleString()} more</small></div>}
               </div>
             );
           })}

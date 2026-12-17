@@ -121,6 +121,8 @@ export type PhoneMenu = {
   enabled: boolean;
   /** E.164 main agency number (from Phone numbers). */
   mainNumber: string;
+  /** Use the menu on every number in Bliss, not only the main number. */
+  allNumbers?: boolean;
   greeting: string;
   options: PhoneMenuOption[];
   /** Said right after the last option; then the caller has 5 seconds to press a key before going to the default people. */

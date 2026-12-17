@@ -7,7 +7,7 @@ import { Icon } from './Icon';
 import { prettyNumber, useNumbers } from './NumberPicker';
 
 export type PhoneMenuOption = { digit: string; label: string; userIds: string[] };
-export type PhoneMenu = { enabled: boolean; mainNumber: string; greeting: string; options: PhoneMenuOption[]; holdMessage?: string; defaultUserIds: string[]; afterHoursMessage: string };
+export type PhoneMenu = { enabled: boolean; mainNumber: string; allNumbers?: boolean; greeting: string; options: PhoneMenuOption[]; holdMessage?: string; defaultUserIds: string[]; afterHoursMessage: string };
 export type ExtraSettings = {
   agentTargetsVisible: boolean; targetStartDay: number; carriers: string[]; callScripts: Record<string, CallScript>;
   phoneMenu: PhoneMenu; missedCallText: string; missedCallTextOn: boolean; aiConversations: boolean; aiMaxTurns: number; screeningQuestions: string[];
@@ -92,6 +92,7 @@ export function PhoneMenuSettings({ s, set }: Props<'phoneMenu' | 'missedCallTex
       <h2>Phone menu (main number)</h2>
       <p className="help">Callers to the main number hear a menu (“Press 1 for …”) and ring the first available person you pick for that option. Anyone on a call or offline is skipped. If nobody is free, the caller leaves a voicemail for that person. Outside business hours callers hear the after-hours message and leave a voicemail.</p>
       <label className="check"><input type="checkbox" checked={m.enabled} onChange={(e) => put({ enabled: e.target.checked })} />Use a phone menu on the main number</label>
+      <label className="check"><input type="checkbox" checked={!!m.allNumbers} disabled={!m.enabled} onChange={(e) => put({ allNumbers: e.target.checked })} />Use the same menu on every Bliss number</label>
       <div className="field"><label htmlFor="pm-num">Main agency number</label>
         <select id="pm-num" className="input" value={m.mainNumber} disabled={!nums.data} onChange={(e) => put({ mainNumber: e.target.value })}>
           <option value="">Pick a number…</option>

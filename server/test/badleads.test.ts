@@ -27,7 +27,7 @@ describe('bad leads', () => {
     expect(l.optOut).toBe(true);
     expect(l.badById).toBe((await user(MAYA)).id);
     expect((await maya.post(`/api/leads/${lead.id}/lock`)).status).toBe(403);
-    const q = await maya.get('/api/leads/queue/mine');
+    const q = await maya.get('/api/leads/queue/mine?limit=1000');
     expect(q.body.some((x: { lead: { id: string } }) => x.lead.id === lead.id)).toBe(false);
     const a = await db.query.automations.findFirst({ where: eq(automations.trigger, 'new_lead') });
     if (a) {
