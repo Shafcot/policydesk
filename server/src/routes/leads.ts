@@ -362,7 +362,7 @@ leadsRouter.post('/import', ah<AuthedRequest>(async (req, res) => {
   Object.entries({ 'new': 'new', 'contact attempted': 'attempted', 'needs follow-up': 'followup', 'follow up': 'followup', 'ready to quote': 'ready', 'quoted': 'quoted', 'won': 'won', 'sold': 'won', 'lost': 'lost', 'ready for re-quote': 'requote', 'recycled': 'recycled' } as const)
     .forEach(([k, v]) => stageByName.set(k as never, v));
   let duplicates = 0; const skipped: { row: number; reason: string }[] = [];
-  const turns = new Map<string, { pool: { id: string }[]; i: number }>();
+  const pools = new Map<string, { id: string }[]>(); const turns = new Map<string, { i: number }>();
   // Validate and map every row first, then write in bulk (large migrations send thousands of rows).
   const ready: { lead: typeof leads.$inferInsert; note: string }[] = [];
   for (const [i, r] of b.rows.entries()) {
@@ -387,9 +387,13 @@ leadsRouter.post('/import', ah<AuthedRequest>(async (req, res) => {
     let agentId = team.find((u) => u.email.toLowerCase() === (r.agentEmail ?? '').trim().toLowerCase())?.id ?? null;
     // Auto-assign: the agency's rule (e.g. round robin), taking turns across the whole file.
     if (!agentId && b.autoAssign && stage !== 'won') {
-      const turn = turns.get(line) ?? { pool: await assignmentPool({ agencyId: req.user.agencyId, line }, db, { bulk: true }), i: 0 };
-      turns.set(line, turn);
-      agentId = turn.pool.length ? turn.pool[turn.i++ % turn.pool.length].id : null;
+      // One turn order per group of agents: with round robin every line shares it; with "line" each line has its own.
+      const pool = pools.get(line) ?? await assignmentPool({ agencyId: req.user.agencyId, line }, db, { bulk: true });
+      pools.set(line, pool);
+      const key = pool.map((u) => u.id).join(',');
+      const turn = turns.get(key) ?? { i: 0 };
+      turns.set(key, turn);
+      agentId = pool.length ? pool[turn.i++ % pool.length].id : null;
     }
     const custom: Record<string, string> = {};
     for (const k of ['address', 'city', 'state', 'zip'] as const) { const v = (r[k] ?? '').trim(); if (v) custom[k] = v; }
