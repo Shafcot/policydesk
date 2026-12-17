@@ -94,12 +94,14 @@ describe('lead intake', () => {
   it('imports addresses and shares auto-assigned leads out in turn', async () => {
     const a = await as(ADMIN);
     const phones = [freshPhone(), freshPhone(), freshPhone(), freshPhone()];
-    const r = await a.post('/api/leads/import', { defaultSource: 'RR test', autoAssign: true, rows: phones.map((phone, i) => ({ firstName: 'Rr', lastName: `L${i}`, phone, line: 'Auto', address: `${i + 1} Main St`, city: 'Onalaska', state: 'WI', zip: '54650' })) });
+    const r = await a.post('/api/leads/import', { defaultSource: 'RR test', autoAssign: true, rows: phones.map((phone, i) => ({ firstName: 'Rr', lastName: `L${i}`, phone, line: i % 2 ? 'Home' : 'Auto', address: `${i + 1} Main St`, city: 'Onalaska', state: 'WI', zip: '54650' })) });
     expect(r.body.imported).toBe(4);
     const got = await db.query.leads.findMany({ where: eq(leads.source, 'RR test') });
     expect(got.find((l) => l.lastName === 'L0')!.custom).toMatchObject({ address: '1 Main St', city: 'Onalaska', state: 'WI', zip: '54650' });
     const agents = new Set(got.map((l) => l.agentId).filter(Boolean));
     expect(agents.size).toBeGreaterThan(1); // not all on one agent
+    // Round robin: one turn order across the file, whatever the line (L0 Auto and L1 Home go to different agents).
+    expect(got.find((l) => l.lastName === 'L0')!.agentId).not.toBe(got.find((l) => l.lastName === 'L1')!.agentId);
   });
 });
 
