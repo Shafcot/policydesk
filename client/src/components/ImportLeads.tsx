@@ -36,8 +36,9 @@ export function ImportLeads({ onClose }: { onClose: () => void }) {
   const [source, setSource] = useState('Previous CRM');
   const [autoAssign, setAutoAssign] = useState(true);
   const [runAutomations, setRunAutomations] = useState(false);
+  const [fillExisting, setFillExisting] = useState(true);
   const [file, setFile] = useState('');
-  const [result, setResult] = useState<{ imported: number; duplicates: number; skipped: { row: number; reason: string }[] } | null>(null);
+  const [result, setResult] = useState<{ imported: number; duplicates: number; updated?: number; skipped: { row: number; reason: string }[] } | null>(null);
 
   const onFile = async (f: File) => {
     const all = parseCsv(await f.text());
@@ -50,8 +51,8 @@ export function ImportLeads({ onClose }: { onClose: () => void }) {
   const mapped = useMemo(() => rows.map((r) => Object.fromEntries((Object.entries(map) as [Field, number][]).map(([k, i]) => [k, (r[i] ?? '').trim()]))), [rows, map]);
   const ok = map.phone !== undefined && (map.firstName !== undefined || map.name !== undefined);
   const run = useMutation({
-    mutationFn: () => api<{ imported: number; duplicates: number; skipped: { row: number; reason: string }[] }>('/leads/import', { method: 'POST', json: { rows: mapped, defaultSource: source, autoAssign, runAutomations } }),
-    onSuccess: (r) => { setResult(r); ['leads', 'dashboard'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast(`Imported ${r.imported} leads`, 'upload'); },
+    mutationFn: () => api<{ imported: number; duplicates: number; updated?: number; skipped: { row: number; reason: string }[] }>('/leads/import', { method: 'POST', json: { rows: mapped, defaultSource: source, autoAssign, runAutomations, fillExisting } }),
+    onSuccess: (r) => { setResult(r); ['leads', 'lead', 'dashboard'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast(`Imported ${r.imported} leads`, 'upload'); },
     onError: (e) => toast(e instanceof ApiError ? e.message : 'Import failed', 'alert'),
   });
 
@@ -60,7 +61,7 @@ export function ImportLeads({ onClose }: { onClose: () => void }) {
       footer={result ? <button className="btn primary" onClick={onClose}>Done</button> : <><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!ok || !rows.length || run.isPending} onClick={() => run.mutate()}>{run.isPending ? 'Importing…' : `Import ${rows.length} rows`}</button></>}>
       {result ? (
         <div className="stack" style={{ gap: 8 }}>
-          <p><b>{result.imported}</b> leads imported · <b>{result.duplicates}</b> skipped as duplicates (same phone) · <b>{result.skipped.length}</b> rows skipped</p>
+          <p><b>{result.imported}</b> leads imported · <b>{result.duplicates}</b> skipped as duplicates (same phone){result.updated ? <> · <b>{result.updated}</b> of them had missing details filled in</> : null} · <b>{result.skipped.length}</b> rows skipped</p>
           {result.skipped.length > 0 && <div className="list">{result.skipped.slice(0, 20).map((s) => <div className="li" key={s.row}><small>Row {s.row}: {s.reason}</small></div>)}</div>}
         </div>
       ) : (
@@ -80,6 +81,7 @@ export function ImportLeads({ onClose }: { onClose: () => void }) {
             </div>
             <label className="check"><input type="checkbox" checked={autoAssign} onChange={(e) => setAutoAssign(e.target.checked)} />Auto-assign leads without an agent email (shared out in turn, using Settings → Lead assignment)</label>
             <label className="check"><input type="checkbox" checked={runAutomations} onChange={(e) => setRunAutomations(e.target.checked)} />Start new-lead automations (welcome texts, drips) for imported leads</label>
+            <label className="check"><input type="checkbox" checked={fillExisting} onChange={(e) => setFillExisting(e.target.checked)} />Fill in missing address, email and company on leads already in Bliss (nothing already filled in changes)</label>
             {!ok && <p className="optout">Map a phone column and a first-name or full-name column.</p>}
             {ok && mapped[0] && <p className="help">First row: {mapped[0].firstName || mapped[0].name} {mapped[0].lastName} · {mapped[0].phone} · {mapped[0].line || 'Auto'}{[mapped[0].address, mapped[0].city, [mapped[0].state, mapped[0].zip].filter(Boolean).join(' ')].filter(Boolean).length ? ` · ${[mapped[0].address, mapped[0].city, [mapped[0].state, mapped[0].zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')}` : ''}</p>}
           </>}

@@ -103,6 +103,34 @@ describe('lead intake', () => {
     // Round robin: one turn order across the file, whatever the line (L0 Auto and L1 Home go to different agents).
     expect(got.find((l) => l.lastName === 'L0')!.agentId).not.toBe(got.find((l) => l.lastName === 'L1')!.agentId);
   });
+
+  it('re-importing a file fills in only what leads already in Bliss are missing', async () => {
+    const a = await as(ADMIN);
+    const p1 = freshPhone(), p2 = freshPhone();
+    const first = await a.post('/api/leads/import', { defaultSource: 'Fill test', autoAssign: false, rows: [
+      { firstName: 'Fill', lastName: 'One', phone: p1 },
+      { firstName: 'Fill', lastName: 'Two', phone: p2, email: 'keep@example.com', city: 'Keepville' },
+    ] });
+    expect(first.body.imported).toBe(2);
+    const before = await db.query.leads.findMany({ where: eq(leads.source, 'Fill test') });
+    const again = await a.post('/api/leads/import', { defaultSource: 'Fill test', autoAssign: true, fillExisting: true, rows: [
+      { firstName: 'Other', lastName: 'Name', phone: p1, address: '9 Oak St', city: 'Onalaska', state: 'WI', zip: '54650', email: 'new@example.com', stage: 'Quoted' },
+      { firstName: 'Fill', lastName: 'Two', phone: p2, email: 'other@example.com', city: 'Elsewhere', zip: '11111' },
+    ] });
+    expect(again.body).toMatchObject({ imported: 0, duplicates: 2, updated: 2 });
+    const after = await db.query.leads.findMany({ where: eq(leads.source, 'Fill test') });
+    const one = after.find((l) => l.lastName === 'One')!, two = after.find((l) => l.lastName === 'Two')!;
+    expect(one.custom).toMatchObject({ address: '9 Oak St', city: 'Onalaska', state: 'WI', zip: '54650' });
+    expect(one.email).toBe('new@example.com');
+    expect(one.firstName).toBe('Fill'); // names, stage and agent are left alone
+    expect(one.stage).toBe(before.find((l) => l.lastName === 'One')!.stage);
+    expect(one.agentId).toBe(before.find((l) => l.lastName === 'One')!.agentId);
+    expect(two.email).toBe('keep@example.com'); // already filled in: kept
+    expect(two.custom).toMatchObject({ city: 'Keepville', zip: '11111' });
+    // Without the option, duplicates are only skipped.
+    const plain = await a.post('/api/leads/import', { defaultSource: 'Fill test', rows: [{ firstName: 'Fill', lastName: 'Two', phone: p2, state: 'MN' }] });
+    expect(plain.body).toMatchObject({ imported: 0, duplicates: 1, updated: 0 });
+  });
 });
 
 describe('import bridge', () => {
