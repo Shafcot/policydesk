@@ -162,11 +162,11 @@ function MHome() {
       </section>
       <div className="m-kpis">
         <div><b className="num">{dash.data?.callsToday ?? '–'}</b><small>Calls today</small></div>
-        <div><b className="num">{c.queue.length}</b><small>In your queue</small></div>
+        <div><b className="num">{c.queueTotal.toLocaleString()}</b><small>In your queue</small></div>
         <div><b className="num">{today.filter((a) => a.status === 'scheduled').length}</b><small>Appointments today</small></div>
       </div>
       <button className="btn accent lg m-wide" onClick={() => { if (!c.auto) c.setAuto(true); navigate('/app/dialer'); }} disabled={!c.queue.length && !c.auto}>
-        <Icon name="play" className="sm fill" />{c.auto ? 'Back to the dialer' : `Start dialing · ${c.queue.length} in queue`}
+        <Icon name="play" className="sm fill" />{c.auto ? 'Back to the dialer' : `Start dialing · ${c.queueTotal.toLocaleString()} in queue`}
       </button>
       <button className="btn lg m-wide" onClick={() => navigate('/app/leads')}><Icon name="search" className="sm" />Find a lead</button>
       <section className="panel">
@@ -262,7 +262,7 @@ function MDialer() {
           <p className="muted">Bliss calls your queue one lead after another. After each call, tap what happened and the next call starts on its own.</p>
           {c.auto
             ? <div className="m-btns">{c.nextIn != null && <button className="btn accent lg" onClick={c.callNextNow}><Icon name="phone" className="sm" />Call now</button>}<button className="btn lg" onClick={() => c.setAuto(false)}><Icon name="pause" className="sm" />Pause</button></div>
-            : <button className="btn accent lg m-wide" disabled={!c.queue.length} onClick={() => c.setAuto(true)}><Icon name="play" className="sm fill" />Start dialing · {c.queue.length} in queue</button>}
+            : <button className="btn accent lg m-wide" disabled={!c.queue.length} onClick={() => c.setAuto(true)}><Icon name="play" className="sm fill" />Start dialing · {c.queueTotal.toLocaleString()} in queue</button>}
           <button className="btn m-wide" onClick={() => { setPadErr(''); setPad(true); }}><Icon name="grid" className="sm" />Dial pad</button>
           <small className="muted">{dash.data?.callsToday ?? 0} {(dash.data?.callsToday ?? 0) === 1 ? 'call' : 'calls'} today · goal {me.minCallsPerDay}–{me.maxCallsPerDay}</small>
           {c.voiceReady && <small className="help">Calling from {me.twilioNumber ? pretty(me.twilioNumber) : 'the agency’s main number'}</small>}
