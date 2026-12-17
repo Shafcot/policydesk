@@ -353,9 +353,17 @@ leadsRouter.post('/import', ah<AuthedRequest>(async (req, res) => {
   });
   const b = z.object({ rows: z.array(Row).min(1).max(10000), defaultSource: z.string().min(1).max(80), autoAssign: z.boolean().default(true), runAutomations: z.boolean().default(false),
     /** Keep rows that have no phone number (e.g. email-only leads from an old CRM). They can't be called until a number is added. */
-    allowNoPhone: z.boolean().default(false) }).parse(req.body);
+    allowNoPhone: z.boolean().default(false),
+    /** A row whose lead is already in Bliss fills in that lead's empty details (address, city, state, ZIP, email, company). Nothing filled in is overwritten. */
+    fillExisting: z.boolean().default(false) }).parse(req.body);
   const team = await db.query.users.findMany({ where: eq(users.agencyId, req.user.agencyId) });
-  const existing = await db.select({ phone: leads.phone, email: leads.email }).from(leads).where(eq(leads.agencyId, req.user.agencyId));
+  const existing = b.fillExisting
+    ? await db.select({ id: leads.id, phone: leads.phone, email: leads.email, company: leads.company, custom: leads.custom }).from(leads).where(eq(leads.agencyId, req.user.agencyId))
+    : (await db.select({ phone: leads.phone, email: leads.email }).from(leads).where(eq(leads.agencyId, req.user.agencyId))).map((l) => ({ ...l, id: '', company: null as string | null, custom: {} as Record<string, string> }));
+  // Leads already in Bliss, by the last 10 digits of their phone (the first one wins if a number is on more than one lead).
+  const byPhone = new Map<string, (typeof existing)[number]>();
+  if (b.fillExisting) for (const l of existing) { const k = l.phone.replace(/\D/g, '').slice(-10); if (k.length >= 7 && !byPhone.has(k)) byPhone.set(k, l); }
+  const fills = new Map<string, Partial<typeof leads.$inferInsert>>();
   const seen = new Set(existing.map((l) => l.phone.replace(/\D/g, '').slice(-10)).filter((k) => k.length >= 7));
   const seenEmail = new Set(existing.map((l) => (l.email ?? '').trim().toLowerCase()).filter(Boolean));
   const stageByName = new Map(STAGES.map((k) => [k, k] as const));
@@ -375,6 +383,19 @@ leadsRouter.post('/import', ah<AuthedRequest>(async (req, res) => {
     const email = (r.email ?? '').trim().toLowerCase();
     if (hasPhone) {
       const key = phone.replace(/\D/g, '').slice(-10);
+      const had = byPhone.get(key);
+      if (had && !fills.has(had.id)) {
+        // Already in Bliss: fill in only what the lead is missing.
+        const set: Partial<typeof leads.$inferInsert> = {};
+        const custom: Record<string, string> = {};
+        for (const k of ['address', 'city', 'state', 'zip'] as const) { const v = (r[k] ?? '').trim(); if (v && !(had.custom?.[k] ?? '').trim()) custom[k] = v; }
+        if (Object.keys(custom).length) set.custom = { ...(had.custom ?? {}), ...custom };
+        const em = (r.email ?? '').trim();
+        if (em && !(had.email ?? '').trim()) set.email = em;
+        const co = (r.company ?? '').trim();
+        if (co && !(had.company ?? '').trim()) set.company = co;
+        if (Object.keys(set).length) fills.set(had.id, set);
+      }
       if (seen.has(key)) { duplicates++; continue; }
       seen.add(key);
     } else if (email) {
@@ -415,9 +436,10 @@ leadsRouter.post('/import', ah<AuthedRequest>(async (req, res) => {
       if (b.runAutomations) for (const x of ids) await fire(tx, 'new_lead', { agencyId: req.user.agencyId, leadId: x.id });
     });
   }
+  for (const [id, set] of fills) await db.update(leads).set(set).where(and(eq(leads.id, id), eq(leads.agencyId, req.user.agencyId)));
   const imported = ready.length;
   if (imported) await notify(db, { agencyId: req.user.agencyId, userId: null, kind: 'lead', text: `${imported} leads imported from a spreadsheet` });
-  res.json({ imported, duplicates, skipped: skipped.slice(0, 200) });
+  res.json({ imported, duplicates, updated: fills.size, skipped: skipped.slice(0, 200) });
 }));
 
 /**
