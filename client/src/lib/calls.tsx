@@ -55,6 +55,8 @@ type IncomingInfo = { id: string; callSid: string | null; number: string; leadId
 export type Incoming = { from: string; info: IncomingInfo | null };
 export type Monitor = { liveCallId: string; mode: 'listen' | 'whisper'; label: string; connected: boolean };
 export type QueueItem = { bucket: 'new' | 'callback' | 'followup' | 'retry'; lead: Lead };
+/** The queue as the server sends it: how many leads are in each group, and the next ones in each. */
+export type QueueData = { counts: Record<QueueItem['bucket'], number>; total: number; items: QueueItem[] };
 
 type Ctx = {
   voiceReady: boolean;
@@ -69,6 +71,9 @@ type Ctx = {
   /** Power dialer: seconds until the next call is dialed (null when not counting down). */
   nextIn: number | null; callNextNow: () => void;
   queue: QueueItem[];
+  /** How many leads are in each group of the queue (the list holds only the next ones). */
+  queueCounts: QueueData['counts'];
+  queueTotal: number;
   /** Power dialer: only the user's own leads (otherwise the whole team's). */
   queueMine: boolean; setQueueMine: (v: boolean) => void;
   incoming: Incoming | null;
@@ -155,7 +160,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   const [queueMine, setQueueMineState] = useState(() => { try { return localStorage.getItem('bliss.queueMine') === '1'; } catch { return false; } });
   const setQueueMine = useCallback((v: boolean) => { setQueueMineState(v); try { localStorage.setItem('bliss.queueMine', v ? '1' : '0'); } catch { /* private window */ } }, []);
-  const queueQ = useQuery({ queryKey: ['queue', queueMine], queryFn: () => api<QueueItem[]>(`/leads/queue/mine${queueMine ? '?mine=1' : ''}`), refetchInterval: 30_000, enabled: !!user });
+  const queueQ = useQuery({ queryKey: ['queue', queueMine], queryFn: () => api<QueueData>(`/leads/queue/mine?v=2${queueMine ? '&mine=1' : ''}`), refetchInterval: 30_000, enabled: !!user });
   // Leads called from this screen in the last 15 minutes stay out of the queue, even before the server list refreshes.
   const recentRef = useRef(new Map<string, number>());
   /** A finished call closed without a result still counts: if nobody answered, it's logged as No answer. */
@@ -164,8 +169,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
     void api(`/leads/${a.lead.id}/calls`, { method: 'POST', json: { result: 'no_answer', durationSec: 0, ...(a.liveCallId ? { liveCallId: a.liveCallId } : {}) } })
       .then(() => ['queue', 'leads', 'lead', 'dashboard'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))).catch(() => undefined);
   };
-  const queue = (queueQ.data ?? []).filter((x) => x.lead.id !== active?.lead?.id && !((recentRef.current.get(x.lead.id) ?? 0) > Date.now() - 15 * 60e3));
+  const queue = (queueQ.data?.items ?? []).filter((x) => x.lead.id !== active?.lead?.id && !((recentRef.current.get(x.lead.id) ?? 0) > Date.now() - 15 * 60e3));
   const queueRef = useRef(queue); queueRef.current = queue;
+  // Counts from the server, less the leads this screen has just taken out of the list.
+  const queueCounts = { new: 0, callback: 0, followup: 0, retry: 0, ...queueQ.data?.counts };
+  for (const x of queueQ.data?.items ?? []) if (!queue.includes(x)) queueCounts[x.bucket] = Math.max(0, queueCounts[x.bucket] - 1);
+  const queueTotal = queueCounts.new + queueCounts.callback + queueCounts.followup + queueCounts.retry;
 
   const setStatus = useCallback(async (status: 'available' | 'oncall') => {
     if (!user || user.status === status || (status === 'available' && user.status !== 'oncall')) return;
@@ -604,7 +613,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   }, [auto, active, busy, queueQ.data, skipTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const value: Ctx = {
-    voiceReady, phone, reloadPhone, active, muted, note, setNote, auto, setAuto, nextIn, callNextNow: () => { firstRef.current = true; dueRef.current = null; setSkipTick((x) => x + 1); }, queue, queueMine, setQueueMine, incoming, monitor, won, clearWon: () => setWon(null), busy, elapsed,
+    voiceReady, phone, reloadPhone, active, muted, note, setNote, auto, setAuto, nextIn, callNextNow: () => { firstRef.current = true; dueRef.current = null; setSkipTick((x) => x + 1); }, queue, queueCounts, queueTotal, queueMine, setQueueMine, incoming, monitor, won, clearWon: () => setWon(null), busy, elapsed,
     callLead, callNumber, redial, answer, decline, hangUp, toggleMute, held, toggleHold, dropVoicemail, sendDigits, logResult, attachLead, dismiss, endManual,
     transfer, completeTransfer, cancelTransfer, listen, stopListening,
   };
