@@ -250,7 +250,13 @@ export function CallProvider({ children }: { children: ReactNode }) {
     });
     call.on('disconnect', () => { if (callRef.current === call) ended(); });
     call.on('cancel', () => { if (callRef.current === call) ended(); });
-    call.on('error', (e: { message?: string }) => { if (callRef.current === call) { ended(); toast(`Call error: ${e.message ?? 'unknown'}`, 'alert'); } });
+    // A connection hiccup can raise an error while the call carries on: only treat the call as over once it really is,
+    // so Hang up still reaches it. If it did drop, make sure it is closed.
+    call.on('error', (e: { message?: string }) => {
+      if (callRef.current !== call) return;
+      toast(`Call error: ${e.message ?? 'unknown'}`, 'alert');
+      if (call.status() === 'closed') ended();
+    });
   }, [ended, toast]);
 
   /** Follows a RingCentral call: connected when answered (and recorded), ended when it's over. */
@@ -347,6 +353,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
       void setStatus('oncall');
       return;
     }
+    // A connection from an earlier call that never closed would block this one: close it first (a call ringing in is left alone).
+    for (const old of device.current.calls) if (old !== incomingCall.current) { try { old.disconnect(); } catch { /* already closed */ } }
     setActive({ ...base, live: true, state: 'ringing', liveCallId: null, startedAt: null, endedAt: null, transfer: null });
     try { track(await device.current.connect({ params })); }
     catch (e) { ended(); toast(err(e), 'alert'); }
@@ -420,7 +428,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
     incomingCall.current?.reject(); incomingCall.current = null; setIncoming(null);
   }, []);
 
-  const hangUp = useCallback(() => { callRef.current?.disconnect(); void rcCall.current?.hangup().catch(() => undefined); ended(); }, [ended]);
+  /** Ends the call. Also closes any connection left open in the background, so the next call can always start. */
+  const dropAll = useCallback(() => {
+    try { callRef.current?.disconnect(); } catch { /* already closed */ }
+    for (const c of device.current?.calls ?? []) if (c !== incomingCall.current) { try { c.disconnect(); } catch { /* already closed */ } }
+  }, []);
+  const hangUp = useCallback(() => { dropAll(); void rcCall.current?.hangup().catch(() => undefined); ended(); }, [ended, dropAll]);
   const endManual = useCallback(() => ended(), [ended]);
   const toggleMute = useCallback(() => {
     callRef.current?.mute(!muted);
@@ -460,6 +473,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const reset = useCallback(() => {
     // Manual and RingCentral calls set "on a call" from the browser, so the browser sets it back too.
     const wasLocal = activeRef.current && (!activeRef.current.live || !!rcCall.current);
+    try { if (callRef.current && callRef.current.status() !== 'closed') callRef.current.disconnect(); } catch { /* already closed */ }
     setActive(null); callRef.current = null; rcCall.current = null; rcWarm.current = null; setMuted(false); setHeld(false); setNote('');
     if (wasLocal) void setStatus('available');
   }, [setActive, setStatus]);
