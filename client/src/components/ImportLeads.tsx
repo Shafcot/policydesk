@@ -34,7 +34,6 @@ export function ImportLeads({ onClose }: { onClose: () => void }) {
   const [head, setHead] = useState<string[]>([]);
   const [map, setMap] = useState<Partial<Record<Field, number>>>({});
   const [source, setSource] = useState('Previous CRM');
-  const [autoAssign, setAutoAssign] = useState(true);
   const [runAutomations, setRunAutomations] = useState(false);
   const [fillExisting, setFillExisting] = useState(true);
   const [file, setFile] = useState('');
@@ -51,7 +50,7 @@ export function ImportLeads({ onClose }: { onClose: () => void }) {
   const mapped = useMemo(() => rows.map((r) => Object.fromEntries((Object.entries(map) as [Field, number][]).map(([k, i]) => [k, (r[i] ?? '').trim()]))), [rows, map]);
   const ok = map.phone !== undefined && (map.firstName !== undefined || map.name !== undefined);
   const run = useMutation({
-    mutationFn: () => api<{ imported: number; duplicates: number; updated?: number; skipped: { row: number; reason: string }[] }>('/leads/import', { method: 'POST', json: { rows: mapped, defaultSource: source, autoAssign, runAutomations, fillExisting } }),
+    mutationFn: () => api<{ imported: number; duplicates: number; updated?: number; skipped: { row: number; reason: string }[] }>('/leads/import', { method: 'POST', json: { rows: mapped, defaultSource: source, runAutomations, fillExisting } }),
     onSuccess: (r) => { setResult(r); ['leads', 'lead', 'dashboard'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast(`Imported ${r.imported} leads`, 'upload'); },
     onError: (e) => toast(e instanceof ApiError ? e.message : 'Import failed', 'alert'),
   });
@@ -79,7 +78,6 @@ export function ImportLeads({ onClose }: { onClose: () => void }) {
               ))}
               <div className="field"><label htmlFor="imp-source">Source when the file has none</label><input id="imp-source" className="input" list="imp-sources" value={source} onChange={(e) => setSource(e.target.value)} /><datalist id="imp-sources">{(lookups.data?.sources ?? []).map((s) => <option key={s.id} value={s.name} />)}</datalist></div>
             </div>
-            <label className="check"><input type="checkbox" checked={autoAssign} onChange={(e) => setAutoAssign(e.target.checked)} />Auto-assign leads without an agent email (shared out in turn, using Settings → Lead assignment)</label>
             <label className="check"><input type="checkbox" checked={runAutomations} onChange={(e) => setRunAutomations(e.target.checked)} />Start new-lead automations (welcome texts, drips) for imported leads</label>
             <label className="check"><input type="checkbox" checked={fillExisting} onChange={(e) => setFillExisting(e.target.checked)} />Fill in missing address, email and company on leads already in Bliss (nothing already filled in changes)</label>
             {!ok && <p className="optout">Map a phone column and a first-name or full-name column.</p>}

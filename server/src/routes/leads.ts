@@ -116,7 +116,8 @@ leadsRouter.post('/', ah<AuthedRequest>(async (req, res) => {
 
 /** `quiet`: an old lead brought in late (e.g. recovered from Facebook): no automations, texts or alerts, and it keeps its real arrival time. */
 export async function createLead(agencyId: string, body: z.infer<typeof NewLead> & { smsConsent?: boolean }, owner?: { id: string; name: string }, quiet?: { createdAt: Date }) {
-  const agent = owner ?? await pickAgent({ agencyId, line: body.line });
+  // Every new lead gets an agent: the agency's rule, else (nobody matches right now, e.g. everyone offline) the next in turn.
+  const agent = owner ?? await pickAgent({ agencyId, line: body.line }) ?? (await assignmentPool({ agencyId, line: body.line }, db, { bulk: true }))[0] ?? null;
   const [lead] = await insertReturning(db, leads, {
     ...(quiet ? { createdAt: quiet.createdAt, automation: null } : {}),
     agencyId, firstName: body.firstName, lastName: body.lastName, phone: body.phone, email: body.email || null,
@@ -411,8 +412,8 @@ leadsRouter.post('/import', ah<AuthedRequest>(async (req, res) => {
     const line = LINES.find((l) => l.toLowerCase() === (r.line ?? '').trim().toLowerCase()) ?? 'Auto';
     const stage = stageByName.get((r.stage ?? '').trim().toLowerCase() as never) ?? 'new';
     let agentId = team.find((u) => u.email.toLowerCase() === (r.agentEmail ?? '').trim().toLowerCase())?.id ?? null;
-    // Auto-assign: the agency's rule (e.g. round robin), taking turns across the whole file.
-    if (!agentId && b.autoAssign && stage !== 'won') {
+    // Every lead gets an agent: the file's agent email, else the agency's rule (e.g. round robin), taking turns across the whole file.
+    if (!agentId) {
       // One turn order per group of agents: with round robin every line shares it; with "line" each line has its own.
       const pool = pools.get(line) ?? await assignmentPool({ agencyId: req.user.agencyId, line }, db, { bulk: true });
       pools.set(line, pool);
