@@ -11,8 +11,8 @@ import { Icon } from '../components/Icon';
 import { colorFor, Modal, PageHead, Pill } from '../components/ui';
 import { LeadPicker } from '../components/LeadPicker';
 
-type Appt = Appointment & { leadId: string; leadName: string; line: string; agentName: string };
-const APPT_TYPES = ['Quote review', 'Call-back', 'Policy review', 'Discovery call'];
+export type Appt = Appointment & { leadId: string; leadName: string; line: string; agentName: string };
+export const APPT_TYPES = ['Quote review', 'Call-back', 'Policy review', 'Discovery call'];
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const H = 60;
 
@@ -125,7 +125,7 @@ function AdminSide() {
   );
 }
 
-function ApptModal({ a, onClose }: { a: Appt; onClose: () => void }) {
+export function ApptModal({ a, onClose }: { a: Appt; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const openLead = useOpenLead();
