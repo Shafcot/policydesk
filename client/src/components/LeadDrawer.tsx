@@ -71,7 +71,17 @@ function DrawerBody({ id, onClose, embedded }: { id: string; onClose?: () => voi
 
   const refresh = () => { ['lead', 'leads', 'dashboard', 'queue'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); };
   const onErr = (e: unknown) => toast(e instanceof ApiError ? e.message : 'Something went wrong', 'alert');
-  const patch = useMutation({ mutationFn: (body: object) => api(`/leads/${id}`, { method: 'PATCH', json: body }), onSuccess: refresh, onError: onErr });
+  // The change shows at once; the server's answer then confirms it and the lists catch up in the background.
+  const patch = useMutation({
+    mutationFn: (body: object) => api<Partial<LeadDetail>>(`/leads/${id}`, { method: 'PATCH', json: body }),
+    onMutate: (body: Record<string, unknown>) => {
+      const before = qc.getQueryData<LeadDetail>(['lead', id]);
+      if (before) qc.setQueryData<LeadDetail>(['lead', id], { ...before, ...body, ...('agentId' in body ? { agentName: (team.data ?? []).find((u) => u.id === body.agentId)?.name ?? null } : {}) } as LeadDetail);
+      return { before };
+    },
+    onSuccess: (fresh) => { qc.setQueryData<LeadDetail>(['lead', id], (old) => (old ? { ...old, ...fresh, calls: old.calls, notes: old.notes, messages: old.messages, appointments: old.appointments, policies: old.policies, voicemails: old.voicemails } : old)); refresh(); },
+    onError: (e, _b, ctx) => { if (ctx?.before) qc.setQueryData(['lead', id], ctx.before); onErr(e); },
+  });
   const logCall = useMutation({
     mutationFn: (result: CallResult) => api<{ stage: Stage }>(`/leads/${id}/calls`, { method: 'POST', json: { result } }),
     onSuccess: (r, result) => { refresh(); if (result === 'sold') setWon(true); else toast(`Logged “${RES[result].n}” → ${STG[r.stage].n}`); },
@@ -196,14 +206,20 @@ function DrawerBody({ id, onClose, embedded }: { id: string; onClose?: () => voi
 
         <section className="panel">
           <div className="tabs" style={{ padding: '0 8px' }}>
-            {([['calls', 'Calls', l.calls.length], ['sms', 'SMS', sms.length], ['email', 'Email', emails.length], ['notes', 'Notes', l.notes.length]] as const).map(([k, n, c]) => (
+            {([['calls', 'Calls', l.calls.length + (l.voicemails?.length ?? 0)], ['sms', 'SMS', sms.length], ['email', 'Email', emails.length], ['notes', 'Notes', l.notes.length]] as const).map(([k, n, c]) => (
               <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{n} <span className="muted">{c}</span></button>
             ))}
           </div>
           <div className="panel-b" style={{ paddingTop: 14 }}>
             {tab === 'calls' && (
               <div className="stack" style={{ gap: 10 }}>
-                {l.calls.map((c) => (
+                {[...l.calls.map((c) => ({ at: c.startedAt, c, v: null })), ...(l.voicemails ?? []).map((v) => ({ at: v.createdAt, c: null, v }))]
+                  .sort((a, b) => +new Date(b.at) - +new Date(a.at)).map(({ c, v }) => v ? (
+                  <div className="call-item" key={v.id}>
+                    <div className="row between"><div className="row"><Pill color={RES.voicemail.c}>Voicemail received</Pill><small className="muted">{fdt(v.createdAt)} · {dur(v.durationSec)} · {v.userName ? `for ${v.userName}` : 'for the agency'}</small></div></div>
+                    <VoicemailPlayer audio={v.audio} id={v.id} heard={!!v.heardAt} />
+                  </div>
+                ) : c && (
                   <div className="call-item" key={c.id}>
                     <div className="row between"><div className="row"><ResultPill result={c.result} /><small className="muted">{fdt(c.startedAt)} · {dur(c.durationSec)} · {c.userName ?? 'Unknown'}</small></div><small className="muted"><DeleteEntry path={`/calls/${c.id}`} what="call" leadId={l.id} /></small></div>
                     {c.recordingUrl ? <Recording callId={c.id} /> : <small className="faint">{!c.twilioSid ? 'Result logged without a Bliss call, so there’s no recording. Calls made with Call in Bliss are recorded.' : c.durationSec ? 'Recording is on its way…' : 'Nobody answered, so there’s nothing to record.'}</small>}
@@ -214,7 +230,7 @@ function DrawerBody({ id, onClose, embedded }: { id: string; onClose?: () => voi
                     {c.notes && <p><small className="muted">Notes:</small> {c.notes}</p>}
                   </div>
                 ))}
-                {!l.calls.length && <p className="muted">No calls yet.</p>}
+                {!l.calls.length && !l.voicemails?.length && <p className="muted">No calls yet.</p>}
               </div>
             )}
             {(tab === 'sms' || tab === 'email') && (
@@ -283,6 +299,15 @@ function LeadAutomations({ leadId, onRemove }: { leadId: string; onRemove: () =>
 }
 
 /** Loads the recording's permanent link, then plays it; the link can be copied and shared. */
+/** A voicemail the lead left: same Play button as call recordings; playing it marks it heard in the Dialer list too. */
+function VoicemailPlayer({ audio, id, heard }: { audio: string; id: string; heard: boolean }) {
+  const [open, setOpen] = useState(false);
+  const qc = useQueryClient();
+  const mark = () => { if (!heard) api(`/voicemails/${id}`, { method: 'PATCH' }).then(() => qc.invalidateQueries({ queryKey: ['voicemails'] })).catch(() => undefined); };
+  if (!open) return <div className="row" style={{ gap: 6 }}><button className="btn sm" onClick={() => { setOpen(true); mark(); }}><Icon name="play" className="sm fill" />Play voicemail</button></div>;
+  return <audio controls autoPlay src={audio} style={{ width: '100%' }} />;
+}
+
 function Recording({ callId }: { callId: string }) {
   const [url, setUrl] = useState<string | null>(null);
   const [err, setErr] = useState(false);
