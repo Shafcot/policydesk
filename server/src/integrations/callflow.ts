@@ -7,7 +7,7 @@
 //   Transfer: a third leg (another agent's browser or any number) joins the room; the first agent leaves.
 import { MENU_HOLD_MESSAGE } from '../domain.js';
 import express, { Router } from 'express';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { callRecordings, leads, liveCalls, notes, phoneNumbers, users, voicemails } from '../db/schema.js';
 import type { User } from '../db/schema.js';
@@ -104,6 +104,19 @@ async function endRoom(c: Live, reason: string) {
 export async function releaseLock(leadId: string) {
   await db.execute(sql`update leads set locked_by_id = null, locked_at = null where id = ${leadId} and locked_by_id is not null
     and not exists (select 1 from live_calls lc where lc.lead_id = ${leadId} and lc.status in ('ringing', 'active'))`);
+}
+
+/** Outbound calls where the customer was never dialled (the browser joined, then the dial-out never happened): after
+ *  3 minutes they are not real calls. Close them, hang up the agent's leg if it is still open, and free the lead. */
+export async function endPhantomCalls() {
+  const rows = await db.select().from(liveCalls).where(and(eq(liveCalls.direction, 'out'), eq(liveCalls.status, 'ringing'), isNull(liveCalls.customerCallSid), sql`${liveCalls.createdAt} < now() - interval 3 minute`));
+  for (const c of rows) {
+    const done = await patchLive(c.id, { status: 'ended', endedAt: new Date(), endReason: 'stale' });
+    if (c.agentCallSid && cfg.twilio().accountSid) await twilioClient().calls(c.agentCallSid).update({ status: 'completed' }).catch(() => undefined);
+    if (c.leadId) await releaseLock(c.leadId);
+    await push(done, 'ended').catch(() => undefined);
+  }
+  return rows.length;
 }
 
 /** Locks left behind by calls that ended without a result (Bliss closed, page reloaded): released after 10 minutes. */
