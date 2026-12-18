@@ -7,7 +7,7 @@ import { db } from '../src/db/client.js';
 import { agencies, callRecordings, calls, leads, liveCalls, messages, notes, phoneNumbers, users, voicemails } from '../src/db/schema.js';
 import { DEFAULT_SETTINGS } from '../src/domain.js';
 import { setTwilioClientForTests } from '../src/integrations/twilio.js';
-import { endPhantomCalls } from '../src/integrations/callflow.js';
+import { endPhantomCalls, missedText } from '../src/integrations/callflow.js';
 import { sql } from 'drizzle-orm';
 import { ADMIN, DANIEL, MAYA, app, as } from './helpers.js';
 
@@ -476,5 +476,19 @@ describe('calls where the customer was never dialled', () => {
     expect(await lc(row.id)).toMatchObject({ status: 'ended', endReason: 'stale' });
     expect(log.some((o) => o[0] === 'call.update' && o[1] === agentSid && o[2].status === 'completed')).toBe(true);
     expect((await db.query.leads.findFirst({ where: eq(leads.id, lead.id) }))!.lockedById).toBeNull();
+  });
+});
+
+describe('missed callers nobody was assigned to', () => {
+  it('gets the new caller lead an agent from the round robin', async () => {
+    const maya = await user(MAYA);
+    await setSettings({ missedCallTextOn: true });
+    const caller = '+14155550288';
+    await missedText(maya.agencyId, null, caller);
+    const lead = (await db.select().from(leads).where(eq(leads.phone, caller)))[0];
+    expect(lead.source).toBe('Inbound call');
+    expect(lead.agentId).not.toBeNull();
+    const n = await db.select().from(notes).where(eq(notes.leadId, lead.id));
+    expect(n.some((x) => x.body.includes('(round robin)'))).toBe(true);
   });
 });
