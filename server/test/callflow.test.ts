@@ -252,18 +252,12 @@ describe('main number phone menu', () => {
     await setSettings({ ...open24, phoneMenu: { ...DEFAULT_SETTINGS.phoneMenu, enabled: true, mainNumber: MAIN, options: [{ digit: '1', label: 'sales', userIds: [maya.id] }] } });
   });
 
-  it('after hours: the menu still plays; nobody free → after-hours message + voicemail', async () => {
-    const maya = await user(MAYA);
-    await setSettings({ businessDays: [], businessOpen: '09:00', businessClose: '09:01', phoneMenu: { ...DEFAULT_SETTINGS.phoneMenu, enabled: true, mainNumber: MAIN, options: [{ digit: '1', label: 'sales', userIds: [maya.id] }] } });
+  it('after hours: message + voicemail, no ringing', async () => {
+    await setSettings({ businessDays: [], businessOpen: '09:00', businessClose: '09:01' });
     const r = await hook('inbound', { From: '+14155550163', To: MAIN, CallSid: sid() });
-    expect(r.text).toContain('<Gather');
-    expect(r.text).toContain('For sales, press 1.');
-    expect(r.text).toContain('ah=1');
-    await db.update(users).set({ status: 'offline' }).where(eq(users.id, maya.id));
-    const m = await hook(`menu?agency=${maya.agencyId}&ah=1`, { Digits: '1', From: '+14155550163', CallSid: sid() });
-    expect(m.text).toContain('closed');
-    expect(m.text).toContain('<Record');
-    await db.update(users).set({ status: 'available' }).where(eq(users.id, maya.id));
+    expect(r.text).toContain('closed');
+    expect(r.text).toContain('<Record');
+    expect(r.text).not.toContain('<Gather');
     await setSettings({ ...open24, phoneMenu: DEFAULT_SETTINGS.phoneMenu });
   });
 
