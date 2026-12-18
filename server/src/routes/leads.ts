@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { and, lt, lte, asc, desc, eq, gte, inArray, isNotNull, isNull, like, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { appointments, calls, customers, leads, liveCalls, messages, notes, policies, users } from '../db/schema.js';
+import { appointments, calls, customers, leads, liveCalls, messages, notes, policies, users, voicemails } from '../db/schema.js';
+import { signPath } from '../integrations/signed.js';
 import { BAD_REASONS, LOGGABLE_RESULTS, LINES, STAGES, lineType } from '../domain.js';
 import { markBad } from '../services/badleads.js';
 import { ah, badRequest, forbidden } from '../lib/http.js';
@@ -135,13 +136,16 @@ export async function createLead(agencyId: string, body: z.infer<typeof NewLead>
 
 leadsRouter.get('/:id', ah<AuthedRequest>(async (req, res) => {
   const lead = await getViewableLead(req.user, String(req.params.id));
-  const [callRows, noteRows, msgRows, apptRows, cust] = await Promise.all([
+  const [callRows, noteRows, msgRows, apptRows, cust, vmRows] = await Promise.all([
     db.select({ c: calls, userName: users.name }).from(calls).leftJoin(users, eq(calls.userId, users.id)).where(eq(calls.leadId, lead.id)).orderBy(desc(calls.startedAt)),
     db.select({ n: notes, userName: users.name }).from(notes).leftJoin(users, eq(notes.userId, users.id)).where(eq(notes.leadId, lead.id)).orderBy(desc(notes.createdAt)),
     db.select().from(messages).where(eq(messages.leadId, lead.id)).orderBy(asc(messages.createdAt)),
     db.select().from(appointments).where(eq(appointments.leadId, lead.id)).orderBy(desc(appointments.startsAt)),
     db.query.customers.findFirst({ where: eq(customers.leadId, lead.id) })
       .then(async (c) => (c ? { ...c, policies: await db.select().from(policies).where(eq(policies.customerId, c.id)) } : undefined)),
+    // Voicemails the lead left (also shown in the Dialer's voicemail list).
+    db.select({ v: voicemails, userName: users.name }).from(voicemails).leftJoin(users, eq(voicemails.userId, users.id))
+      .where(and(eq(voicemails.agencyId, lead.agencyId), eq(voicemails.leadId, lead.id))).orderBy(desc(voicemails.createdAt)),
   ]);
   const people = await db.query.users.findMany({ where: inArray(users.id, [lead.agentId, lead.lastCallById, lead.lockedById].filter(Boolean) as string[]) });
   const nameOf = (id: string | null) => people.find((p) => p.id === id)?.name ?? null;
@@ -155,6 +159,7 @@ leadsRouter.get('/:id', ah<AuthedRequest>(async (req, res) => {
     messages: msgRows,
     appointments: apptRows,
     policies: cust?.policies ?? [],
+    voicemails: vmRows.map(({ v, userName }) => ({ id: v.id, createdAt: v.createdAt, durationSec: v.durationSec, fromNumber: v.fromNumber, heardAt: v.heardAt, userName, audio: signPath(`/media/voicemails/${v.id}`, 0) })),
   });
 }));
 

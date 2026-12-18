@@ -16,16 +16,26 @@ export function useLiveUpdates(enabled: boolean) {
     if (!enabled) return;
     const socket: Socket = io({ path: '/socket.io', auth: { token: tokenStore.get() }, transports: ['websocket', 'polling'] });
     const refresh = (...keys: string[]) => keys.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+    // Teammates' lead changes arrive many times a minute while the team is dialing. Reloading the lead list, dashboard and
+    // queue on every one kept the server busy and made everyone wait, so those reloads are gathered and done together
+    // (soon after the first change, then at most every few seconds). A lead that is open still updates right away.
+    const pending = new Set<string>();
+    let timer: ReturnType<typeof setTimeout> | null = null, last = 0;
+    const later = (...keys: string[]) => {
+      keys.forEach((k) => pending.add(k));
+      if (timer) return;
+      timer = setTimeout(() => { timer = null; last = Date.now(); const ks = [...pending]; pending.clear(); refresh(...ks); }, Math.max(1500, 8000 - (Date.now() - last)));
+    };
     socket.on('notification', (n: Notification) => { refresh('notifications'); toast(n.text, 'bell'); });
-    socket.on('lead:new', () => refresh('leads', 'dashboard', 'queue'));
-    socket.on('lead:changed', (p: { id: string }) => { refresh('leads', 'dashboard', 'queue'); qc.invalidateQueries({ queryKey: ['lead', p.id] }); });
+    socket.on('lead:new', () => later('leads', 'dashboard', 'queue'));
+    socket.on('lead:changed', (p: { id: string }) => { later('leads', 'dashboard', 'queue'); qc.invalidateQueries({ queryKey: ['lead', p.id] }); });
     socket.on('lead:deleted', (p: { id: string }) => { refresh('leads', 'dashboard', 'queue', 'inbox'); qc.removeQueries({ queryKey: ['lead', p.id] }); });
     socket.on('message:new', (p: { leadId: string }) => { refresh('inbox'); qc.invalidateQueries({ queryKey: ['lead', p.leadId] }); });
     socket.on('calls:changed', () => refresh('live-calls'));
     socket.on('users:changed', () => refresh('users', 'dashboard'));
     socket.on('voicemail:new', () => refresh('voicemails'));
     socket.onAny((event: string, payload: unknown) => bus.dispatchEvent(new CustomEvent(event, { detail: payload })));
-    return () => { socket.disconnect(); };
+    return () => { if (timer) clearTimeout(timer); socket.disconnect(); };
   }, [enabled, qc, toast]);
 }
 

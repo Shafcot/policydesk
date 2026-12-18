@@ -64,6 +64,8 @@ export type Policy = { id: string; policyNumber: string; carrier: string; line: 
 export type LeadDetail = Lead & {
   agentName: string | null; lastCallByName: string | null; lockedByName: string | null;
   calls: Call[]; notes: Note[]; messages: Message[]; appointments: Appointment[]; policies: Policy[];
+  /** Voicemails the lead left. */
+  voicemails?: { id: string; createdAt: string; durationSec: number; fromNumber: string; heardAt: string | null; userName: string | null; audio: string }[];
 };
 export type Notification = { id: string; kind: string; text: string; leadId: string | null; readAt: string | null; createdAt: string };
 export const fullName = (l: { firstName: string; lastName: string }) => `${l.firstName} ${l.lastName}`;
