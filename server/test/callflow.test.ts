@@ -464,14 +464,14 @@ describe('call lock, keypad and answered backstop', () => {
 });
 
 describe('calls where the customer was never dialled', () => {
-  it('closes them after 3 minutes, hangs up the agent leg and unlocks the lead', async () => {
+  it('closes them after 1 minute, hangs up the agent leg and unlocks the lead', async () => {
     const maya = await user(MAYA);
     const [lead] = await db.select().from(leads).where(eq(leads.agencyId, maya.agencyId)).limit(1);
     await db.update(leads).set({ lockedById: maya.id, lockedAt: new Date(Date.now() - 20 * 60e3) }).where(eq(leads.id, lead.id));
     const agentSid = sid();
     await db.insert(liveCalls).values({ agencyId: maya.agencyId, direction: 'out', status: 'ringing', agentId: maya.id, agentCallSid: agentSid, logCallSid: agentSid, customerNumber: '+14155550190', leadId: lead.id });
     const row = await latestLive();
-    await db.execute(sql`update live_calls set created_at = now() - interval 5 minute where id = ${row.id}`);
+    await db.execute(sql`update live_calls set created_at = now() - interval 2 minute where id = ${row.id}`);
     expect(await endPhantomCalls()).toBeGreaterThanOrEqual(1);
     expect(await lc(row.id)).toMatchObject({ status: 'ended', endReason: 'stale' });
     expect(log.some((o) => o[0] === 'call.update' && o[1] === agentSid && o[2].status === 'completed')).toBe(true);
