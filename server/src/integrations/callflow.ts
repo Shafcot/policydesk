@@ -12,7 +12,7 @@ import { db } from '../db/client.js';
 import { callRecordings, leads, liveCalls, notes, phoneNumbers, users, voicemails } from '../db/schema.js';
 import type { User } from '../db/schema.js';
 import { ah } from '../lib/http.js';
-import { getSettings, notify } from '../services/rules.js';
+import { assignmentPool, getSettings, notify } from '../services/rules.js';
 import { emit } from '../services/realtime.js';
 import { isBusinessTime } from '../services/hours.js';
 import { agencyBooker, bookingUrl, queueMessage } from '../services/messaging.js';
@@ -461,8 +461,10 @@ export async function missedText(agencyId: string, userId: string | null, from: 
   if (lead?.optOut) return null;
   if (!lead) {
     // Unknown caller → a lead, so the text, any reply and the voicemail live in one place.
-    [lead] = await insertReturning(db, leads, { agencyId, firstName: 'Caller', lastName: from.slice(-4), phone: from, line: 'Auto', type: 'personal', source: 'Inbound call', agentId: agent?.role === 'agent' ? agent.id : null });
-    await db.insert(notes).values({ leadId: lead.id, body: `Created from a missed call from ${from}. Update the name after you speak with them.` });
+    // The agent they were trying to reach, else the next agent in the round robin (same turn order as other new leads).
+    const owner = agent?.role === 'agent' ? agent : (await assignmentPool({ agencyId, line: 'Auto' }, db, { bulk: true }))[0] ?? null;
+    [lead] = await insertReturning(db, leads, { agencyId, firstName: 'Caller', lastName: from.slice(-4), phone: from, line: 'Auto', type: 'personal', source: 'Inbound call', agentId: owner?.id ?? null });
+    await db.insert(notes).values({ leadId: lead.id, body: `Created from a missed call from ${from}. Update the name after you speak with them.${owner && owner !== agent ? ` Assigned to ${owner.name} (round robin).` : ''}` });
   }
   const recent = await rowsOf(db, sql`select 1 from messages where lead_id = ${lead.id} and direction = 'out' and channel = 'sms' and automated = true and body like ${'%/book/%'} and created_at > now() - interval 12 hour limit 1`);
   if (recent.length) return null;
