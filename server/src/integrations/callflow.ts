@@ -279,13 +279,16 @@ callWebhooks.post('/inbound', form, requireTwilioSignature, ah(async (req, res) 
   const sid = String(req.body.CallSid ?? '');
 
   if (isMain) {
-    // The menu plays at every hour. After hours, a caller nobody can take hears the after-hours message and leaves a voicemail.
-    const ah = isBusinessTime(new Date(), st) ? '' : '&ah=1';
+    // After hours: the after-hours message, then straight to voicemail.
+    if (!isBusinessTime(new Date(), st)) {
+      vr.say(fill(menu.afterHoursMessage, agencyName));
+      return voicemailTwiml(vr, { agencyId, userId: lead?.agentId ?? null, from, callSid: sid, afterHours: true }), xml(res, vr);
+    }
     // Greeting, the options, then the hold line; the caller then has 5 seconds to press a key before going to a representative.
-    const g = vr.gather({ numDigits: 1, timeout: 5, action: `${base()}/webhooks/twilio/menu?agency=${agencyId}${ah}`, method: 'POST' });
+    const g = vr.gather({ numDigits: 1, timeout: 5, action: `${base()}/webhooks/twilio/menu?agency=${agencyId}`, method: 'POST' });
     const hold = (menu.holdMessage ?? MENU_HOLD_MESSAGE).trim();
     g.say([fill(menu.greeting, agencyName), ...menu.options.filter((o) => o.digit && o.label).map((o) => `For ${o.label}, press ${o.digit}.`), ...(hold ? [fill(hold, agencyName)] : [])].join(' '));
-    vr.redirect({ method: 'POST' }, `${base()}/webhooks/twilio/menu?agency=${agencyId}&none=1${ah}`);
+    vr.redirect({ method: 'POST' }, `${base()}/webhooks/twilio/menu?agency=${agencyId}&none=1`);
     return xml(res, vr);
   }
   // Direct line: the number's user, else the lead's owner.
@@ -307,13 +310,12 @@ callWebhooks.post('/menu', form, requireTwilioSignature, ah(async (req, res) => 
   const candidates = opt ? opt.userIds : st.phoneMenu.defaultUserIds;
   // A known lead with no choice goes to their own agent first.
   const ordered = !opt && lead?.agentId ? [lead.agentId, ...candidates.filter((x) => x !== lead.agentId)] : candidates;
-  const afterHours = req.query.ah ? fill(st.phoneMenu.afterHoursMessage, await agencyLabel(agencyId)) : undefined;
-  await route(vr, { agencyId, candidates: ordered, anyAgent: !opt && !candidates.length, from, callSid: String(req.body.CallSid ?? ''), leadId: lead?.id ?? null, label: opt?.label ?? 'main line', afterHours });
+  await route(vr, { agencyId, candidates: ordered, anyAgent: !opt && !candidates.length, from, callSid: String(req.body.CallSid ?? ''), leadId: lead?.id ?? null, label: opt?.label ?? 'main line' });
   xml(res, vr);
 }));
 
 /** Rings the first available person (in the browser) while the caller waits in the room; nobody free → voicemail. */
-async function route(vr: VR, r: { agencyId: string; candidates: string[]; anyAgent?: boolean; from: string; callSid: string; leadId: string | null; label: string; afterHours?: string }) {
+async function route(vr: VR, r: { agencyId: string; candidates: string[]; anyAgent?: boolean; from: string; callSid: string; leadId: string | null; label: string }) {
   let pool = r.candidates.length
     ? await db.query.users.findMany({ where: and(inArray(users.id, r.candidates), eq(users.agencyId, r.agencyId), eq(users.active, true)) })
     : r.anyAgent ? await db.query.users.findMany({ where: and(eq(users.agencyId, r.agencyId), eq(users.active, true), eq(users.role, 'agent')) }) : [];
@@ -325,7 +327,6 @@ async function route(vr: VR, r: { agencyId: string; candidates: string[]; anyAge
   const agent = ringing[0];
   const voicemailFor = agent?.id ?? r.candidates[0] ?? null;
   if (!agent || !cfg.twilio().accountSid) {
-    if (r.afterHours) { vr.say(r.afterHours); return voicemailTwiml(vr, { agencyId: r.agencyId, userId: voicemailFor, from: r.from, callSid: r.callSid, afterHours: true }); }
     vr.say('Sorry, nobody is available to take your call right now.');
     return voicemailTwiml(vr, { agencyId: r.agencyId, userId: voicemailFor, from: r.from, callSid: r.callSid });
   }

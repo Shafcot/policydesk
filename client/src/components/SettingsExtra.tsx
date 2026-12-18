@@ -118,7 +118,7 @@ export function PhoneMenuSettings({ s, set }: Props<'phoneMenu' | 'missedCallTex
       <div className="field"><label>If the caller presses nothing</label><Picker label="Default people" ids={m.defaultUserIds} onChange={(v) => put({ defaultUserIds: v })} />
         <small className="help">{m.defaultUserIds.length ? 'Rings these people (first available).' : 'Rings any available agent. Known leads go to their own agent first.'}</small></div>
       <div className="field"><label htmlFor="pm-after">After-hours message</label><textarea id="pm-after" className="input" rows={2} value={m.afterHoursMessage} onChange={(e) => put({ afterHoursMessage: e.target.value })} />
-        <small className="help">After hours the menu still plays. If nobody can take the call, the caller hears this and can leave a voicemail.</small></div>
+        <small className="help">After hours, callers hear this and go straight to voicemail.</small></div>
       <div className="sep" /><h3>Missed-call text</h3>
       <label className="check"><input type="checkbox" checked={s.missedCallTextOn} onChange={(e) => set('missedCallTextOn', e.target.checked)} />Text callers we miss (or who call after hours) a link to book a time</label>
       <div className="field"><label htmlFor="mc-text">Text</label><textarea id="mc-text" className="input" rows={3} value={s.missedCallText} onChange={(e) => set('missedCallText', e.target.value)} /><small className="help">{'{booking}'} = the booking link of the agent they were calling; {'{agency}'} = agency name. Sent at most once every 12 hours per number. Unknown callers are added as leads (source “Inbound call”).</small></div>
