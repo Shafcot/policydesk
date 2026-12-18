@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { db } from '../src/db/client.js';
-import { leadSources, leads, notes } from '../src/db/schema.js';
+import { leadSources, leads, notes, voicemails } from '../src/db/schema.js';
 import { ADMIN, MAYA, app, as, freshPhone } from './helpers.js';
 
 describe('lead intake', () => {
@@ -130,6 +130,22 @@ describe('lead intake', () => {
     // Without the option, duplicates are only skipped.
     const plain = await a.post('/api/leads/import', { defaultSource: 'Fill test', rows: [{ firstName: 'Fill', lastName: 'Two', phone: p2, state: 'MN' }] });
     expect(plain.body).toMatchObject({ imported: 0, duplicates: 1, updated: 0 });
+  });
+});
+
+describe('lead card voicemails', () => {
+  it('shows voicemails the lead left on the lead card', async () => {
+    const a = await as(ADMIN);
+    const phone = freshPhone();
+    const r = await a.post('/api/leads/import', { defaultSource: 'VM test', autoAssign: false, rows: [{ firstName: 'Vm', lastName: 'Lead', phone }] });
+    expect(r.body.imported).toBe(1);
+    const lead = (await db.query.leads.findFirst({ where: eq(leads.source, 'VM test') }))!;
+    await db.insert(voicemails).values({ agencyId: lead.agencyId, leadId: lead.id, fromNumber: phone.slice(0, 20), recordingUrl: 'https://api.twilio.com/rec/RE1', durationSec: 21 });
+    const d = await a.get(`/api/leads/${lead.id}`);
+    expect(d.body.voicemails).toHaveLength(1);
+    expect(d.body.voicemails[0]).toMatchObject({ durationSec: 21 });
+    expect(d.body.voicemails[0].audio).toContain('/media/voicemails/');
+    expect(d.body.voicemails[0].recordingUrl).toBeUndefined();
   });
 });
 
