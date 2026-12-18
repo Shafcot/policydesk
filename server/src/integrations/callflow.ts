@@ -107,9 +107,9 @@ export async function releaseLock(leadId: string) {
 }
 
 /** Outbound calls where the customer was never dialled (the browser joined, then the dial-out never happened): after
- *  3 minutes they are not real calls. Close them, hang up the agent's leg if it is still open, and free the lead. */
+ *  1 minute they are not real calls. Close them, hang up the agent's leg if it is still open, and free the lead. */
 export async function endPhantomCalls() {
-  const rows = await db.select().from(liveCalls).where(and(eq(liveCalls.direction, 'out'), eq(liveCalls.status, 'ringing'), isNull(liveCalls.customerCallSid), sql`${liveCalls.createdAt} < now() - interval 3 minute`));
+  const rows = await db.select().from(liveCalls).where(and(eq(liveCalls.direction, 'out'), eq(liveCalls.status, 'ringing'), isNull(liveCalls.customerCallSid), sql`${liveCalls.createdAt} < now() - interval 1 minute`));
   for (const c of rows) {
     const done = await patchLive(c.id, { status: 'ended', endedAt: new Date(), endReason: 'stale' });
     if (c.agentCallSid && cfg.twilio().accountSid) await twilioClient().calls(c.agentCallSid).update({ status: 'completed' }).catch(() => undefined);
