@@ -98,7 +98,7 @@ async function ensureColumns() {
   }
   // Call results added after the first migration (enum values).
   const [res] = await pool.query("SELECT column_type AS t FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'calls' AND column_name = 'result'") as unknown as [{ t: string }[]];
-  if (res.length && !res[0].t.includes("'recorded'")) {
+  if (res.length && CALL_RESULTS.some((r) => !res[0].t.includes(`'${r}'`))) {
     await pool.query(`ALTER TABLE calls MODIFY result ENUM(${CALL_RESULTS.map((r) => `'${r}'`).join(',')}) NOT NULL`);
   }
 }

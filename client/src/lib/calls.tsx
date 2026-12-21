@@ -78,7 +78,7 @@ type Ctx = {
   queueMine: boolean; setQueueMine: (v: boolean) => void;
   incoming: Incoming | null;
   monitor: Monitor | null;
-  won: Lead | null; clearWon: () => void;
+  won: Lead | null; wonRenewal: boolean; clearWon: () => void;
   busy: boolean;
   elapsed: () => number;
   callLead: (l: Lead) => Promise<void>;
@@ -156,6 +156,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [incoming, setIncoming] = useState<Incoming | null>(null);
   const [monitor, setMonitor] = useState<Monitor | null>(null);
   const [won, setWon] = useState<Lead | null>(null);
+  const [wonRenewal, setWonRenewal] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const [queueMine, setQueueMineState] = useState(() => { try { return localStorage.getItem('bliss.queueMine') === '1'; } catch { return false; } });
@@ -496,7 +497,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       } });
       if (bad) await api(`/leads/${a.lead.id}`, { method: 'PATCH', json: { badReason: bad } });
       ['queue', 'dashboard', 'leads', 'lead'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-      if (result === 'sold') { setWon(l); setAuto(false); } else toast(bad ? `${fullName(l)} marked as ${BAD[bad].n}` : `${fullName(l)} → ${l.stage.replace('_', ' ')}`);
+      if (result === 'sold' || result === 'current_customer') { setWonRenewal(result === 'current_customer'); setWon(l); setAuto(false); } else toast(bad ? `${fullName(l)} marked as ${BAD[bad].n}` : `${fullName(l)} → ${l.stage.replace('_', ' ')}`);
       reset();
     } catch (e) { toast(err(e), 'alert'); }
   }, [elapsed, note, qc, reset, toast]);
@@ -627,7 +628,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   }, [auto, active, busy, queueQ.data, skipTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const value: Ctx = {
-    voiceReady, phone, reloadPhone, active, muted, note, setNote, auto, setAuto, nextIn, callNextNow: () => { firstRef.current = true; dueRef.current = null; setSkipTick((x) => x + 1); }, queue, queueCounts, queueTotal, queueMine, setQueueMine, incoming, monitor, won, clearWon: () => setWon(null), busy, elapsed,
+    voiceReady, phone, reloadPhone, active, muted, note, setNote, auto, setAuto, nextIn, callNextNow: () => { firstRef.current = true; dueRef.current = null; setSkipTick((x) => x + 1); }, queue, queueCounts, queueTotal, queueMine, setQueueMine, incoming, monitor, won, wonRenewal, clearWon: () => { setWon(null); setWonRenewal(false); }, busy, elapsed,
     callLead, callNumber, redial, answer, decline, hangUp, toggleMute, held, toggleHold, dropVoicemail, sendDigits, logResult, attachLead, dismiss, endManual,
     transfer, completeTransfer, cancelTransfer, listen, stopListening,
   };

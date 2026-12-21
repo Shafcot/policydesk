@@ -16,7 +16,9 @@ export const STAGE_LABELS: Record<Stage, string> = {
 };
 
 /** Results an agent can pick when logging a call. */
-export const LOGGABLE_RESULTS = ['no_answer', 'voicemail', 'sent_text', 'call_back', 'needs_quote', 'quoted', 'sold', 'lost'] as const;
+export const LOGGABLE_RESULTS = ['no_answer', 'voicemail', 'sent_text', 'call_back', 'needs_quote', 'quoted', 'sold', 'lost', 'current_customer', 'other'] as const;
+/** Not a new lead (an existing customer, a vendor, etc.): the lead leaves the dialer for good; the stage is left as it is. */
+export const NOT_A_LEAD_RESULTS = ['current_customer', 'other'] as const;
 /** 'recorded' = a recorded call the agent never logged a result for; added by the system so the recording shows on the lead. */
 export const CALL_RESULTS = [...LOGGABLE_RESULTS, 'recorded'] as const;
 export type CallResult = (typeof CALL_RESULTS)[number];
@@ -34,17 +36,21 @@ export const RESULT_STAGE: Record<CallResult, Stage> = {
   quoted: 'quoted',
   sold: 'won',
   lost: 'lost',
+  current_customer: 'attempted', // never applied (see NOT_A_LEAD_RESULTS)
+  other: 'attempted', // never applied
   recorded: 'attempted', // never applied: the system adds these without moving the lead
 };
 
 /** Bad-lead categories (client request): kept out of the dialer queue and automations, reported in Admin. */
-export const BAD_REASONS = ['bad_number', 'unreachable', 'dns', 'dnc'] as const;
+export const BAD_REASONS = ['bad_number', 'unreachable', 'dns', 'dnc', 'current_customer', 'other'] as const;
 export type BadReason = (typeof BAD_REASONS)[number];
 export const BAD_REASON_LABELS: Record<BadReason, string> = {
   bad_number: 'Bad number',
   unreachable: 'Unreachable',
   dns: 'Do Not Solicit',
   dnc: 'Do Not Call',
+  current_customer: 'Current Customer',
+  other: 'Others',
 };
 /** These also opt the lead out of texts/emails and block calling. */
 export const BLOCKING_BAD: readonly BadReason[] = ['dns', 'dnc'];

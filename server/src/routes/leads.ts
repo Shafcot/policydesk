@@ -7,7 +7,7 @@ import { signPath } from '../integrations/signed.js';
 import { BAD_REASONS, LOGGABLE_RESULTS, LINES, STAGES, lineType } from '../domain.js';
 import { markBad } from '../services/badleads.js';
 import { ah, badRequest, forbidden } from '../lib/http.js';
-import { isManager, requireAdmin, type AuthedRequest } from '../middleware/auth.js';
+import { isAdmin, isManager, requireAdmin, type AuthedRequest } from '../middleware/auth.js';
 import { assertCanCall, getViewableLead, getVisibleLead, viewScope } from '../services/scope.js';
 import { assignmentPool, getSettings, notify, pickAgent, recordCall, setStage } from '../services/rules.js';
 import { fire, stopRuns } from '../services/automation.js';
@@ -188,6 +188,8 @@ leadsRouter.patch('/:id', ah<AuthedRequest>(async (req, res) => {
   const lead = await getVisibleLead(req.user, String(req.params.id));
   const body = Patch.parse(req.body);
   if (body.stage === 'won') throw badRequest('Use “Mark won” to create the customer and policy');
+  // Only the Super Admin can take a lead off its agent; agents can only hand it to someone.
+  if (body.agentId === null && lead.agentId && !isAdmin(req.user)) throw forbidden('Only the Super Admin can unassign a lead. Assign it to a teammate instead.');
   await db.transaction(async (tx) => {
     const set: Partial<typeof leads.$inferInsert> = { updatedAt: new Date() };
     if (body.agentId !== undefined) set.agentId = body.agentId;

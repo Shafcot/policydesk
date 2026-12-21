@@ -1,9 +1,9 @@
 // Live calls (admin monitoring), transfers, voicemails and speed-dial contacts.
 import { Router } from 'express';
-import { and, desc, eq, gt, gte, inArray, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { leads, liveCalls, speedDialContacts, users, voicemails } from '../db/schema.js';
+import { calls, leads, liveCalls, speedDialContacts, users, voicemails } from '../db/schema.js';
 import { ah, badRequest, forbidden, notFound } from '../lib/http.js';
 import { isManager, type AuthedRequest } from '../middleware/auth.js';
 import { cancelTransfer, completeTransfer, dropVoicemail, holdCustomer, sendCallDigits, startTransfer } from '../integrations/callflow.js';
@@ -106,6 +106,54 @@ callsRouter.get('/calls/missed', ah<AuthedRequest>(async (req, res) => {
     userName, reason: c.endReason, at: c.createdAt,
     calledBack: backs.some((b) => b.n === c.customerNumber && b.at > c.createdAt),
   })));
+}));
+
+/* ---------- call log ---------- */
+
+/**
+ * Every Bliss call (inbound and outbound), newest first, 50 a page. Search by customer name or phone number,
+ * filter by agent, direction and whether it was answered. The result logged for the call is shown when there is one.
+ */
+callsRouter.get('/calls/log', ah<AuthedRequest>(async (req, res) => {
+  const f = z.object({
+    q: z.string().max(120).optional(), agent: z.string().uuid().optional(),
+    type: z.enum(['in_answered', 'in_missed', 'out_answered', 'out_unanswered']).optional(),
+    page: z.coerce.number().int().min(1).max(10_000).default(1),
+  }).parse(req.query);
+  const where = [eq(liveCalls.agencyId, req.user.agencyId), or(eq(liveCalls.status, 'ended'), lt(liveCalls.createdAt, new Date(Date.now() - 4 * 3600e3)))];
+  if (f.agent) where.push(eq(liveCalls.agentId, f.agent));
+  if (f.type) {
+    const [dir, kind] = f.type.split('_');
+    where.push(eq(liveCalls.direction, dir), kind === 'answered' ? isNotNull(liveCalls.answeredAt) : isNull(liveCalls.answeredAt));
+  }
+  const q = f.q?.trim();
+  if (q) {
+    const digits = q.replace(/\D/g, '');
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 4);
+    const nameHit = and(...words.map((w) => sql`lower(concat_ws(' ', ${leads.firstName}, ${leads.lastName})) like ${`%${w}%`}`));
+    where.push(digits.length >= 3 ? or(sql`${liveCalls.customerNumber} like ${`%${digits.slice(-10)}%`}`, nameHit)! : nameHit!);
+  }
+  const PER = 50;
+  const w = and(...where);
+  const [[{ n }], rows] = await Promise.all([
+    db.select({ n: sql<number>`count(*)` }).from(liveCalls).leftJoin(leads, eq(liveCalls.leadId, leads.id)).where(w),
+    db.select({ c: liveCalls, firstName: leads.firstName, lastName: leads.lastName, agentName: users.name }).from(liveCalls)
+      .leftJoin(leads, eq(liveCalls.leadId, leads.id)).leftJoin(users, eq(liveCalls.agentId, users.id))
+      .where(w).orderBy(desc(liveCalls.createdAt)).limit(PER).offset((f.page - 1) * PER),
+  ]);
+  const sids = [...new Set(rows.map((r) => r.c.logCallSid).filter((x): x is string => !!x))];
+  const logged = sids.length ? await db.select({ sid: calls.twilioSid, result: calls.result }).from(calls).where(inArray(calls.twilioSid, sids)) : [];
+  const resultOf = new Map(logged.map((r) => [r.sid, r.result]));
+  res.json({
+    total: Number(n), page: f.page, perPage: PER,
+    rows: rows.map(({ c, firstName, lastName, agentName }) => ({
+      id: c.id, at: c.createdAt, direction: c.direction, number: c.customerNumber, leadId: c.leadId,
+      leadName: firstName ? `${firstName} ${lastName ?? ''}`.trim() : null, agentId: c.agentId, agentName,
+      answered: !!c.answeredAt,
+      durationSec: c.answeredAt ? Math.max(0, Math.round(((c.endedAt ?? c.answeredAt).getTime() - c.answeredAt.getTime()) / 1000)) : 0,
+      reason: c.endReason, result: c.logCallSid ? resultOf.get(c.logCallSid) ?? null : null,
+    })),
+  });
 }));
 
 /* ---------- voicemails ---------- */

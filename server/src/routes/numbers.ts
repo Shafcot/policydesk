@@ -275,5 +275,27 @@ numbersRouter.get('/admin/numbers/health', requireAdmin, ah<AuthedRequest>(async
       ];
     } catch (e) { trust = [{ item: 'Trust Hub', status: `could not read: ${e instanceof Error ? e.message : e}` }]; }
   }
-  res.json({ numbers, trust });
+  // Where Twilio sends each number's incoming calls: Bliss (phone menu / agent's line) or somewhere else.
+  let routing: { number: string; reachesBliss: boolean; voiceUrl: string | null }[] | null = null;
+  if (twilioRest()) {
+    try {
+      const all = await twilioClient().incomingPhoneNumbers.list({ limit: 500 });
+      const mine = new Set(stats.map((r) => r.number));
+      routing = all.filter((p) => mine.has(p.phoneNumber)).map((p) => ({ number: p.phoneNumber, reachesBliss: /\/webhooks\/twilio\/inbound/.test(p.voiceUrl ?? ''), voiceUrl: p.voiceUrl || (p.voiceApplicationSid ? `app ${p.voiceApplicationSid}` : p.trunkSid ? `trunk ${p.trunkSid}` : null) }));
+    } catch { routing = null; }
+  }
+  res.json({ numbers, trust, routing });
+}));
+
+/** Points one number's incoming calls at Bliss (phone menu / agent line). Texts are left as they are. */
+numbersRouter.post('/admin/numbers/:id/route-calls', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+  const n = await db.query.phoneNumbers.findFirst({ where: and(eq(phoneNumbers.id, String(req.params.id)), eq(phoneNumbers.agencyId, req.user.agencyId)) });
+  if (!n) throw notFound('Number not found');
+  if (!twilioRest() || !n.twilioSid) throw badRequest('This number is not in the connected Twilio account');
+  const base = cfg.publicApiUrl();
+  if (!/^https:\/\//.test(base)) throw badRequest('Bliss needs its public https address to receive calls');
+  const before = await twilioClient().incomingPhoneNumbers(n.twilioSid).fetch();
+  await twilioClient().incomingPhoneNumbers(n.twilioSid).update({ voiceUrl: `${base}/webhooks/twilio/inbound`, voiceMethod: 'POST', ...(before.voiceApplicationSid ? { voiceApplicationSid: '' } : {}) });
+  console.log(`calls for ${n.number} now go to Bliss (was ${before.voiceUrl || before.voiceApplicationSid || 'not set'})`);
+  res.json({ ok: true, was: before.voiceUrl || (before.voiceApplicationSid ? `app ${before.voiceApplicationSid}` : null) });
 }));

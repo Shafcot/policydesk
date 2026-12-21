@@ -5,6 +5,7 @@ import { api, ApiError } from '../lib/api';
 import { LINES, type Lead } from '../lib/domain';
 import { useLookups, useTeam } from '../lib/hooks';
 import { useToast } from '../lib/toast';
+import { useMe } from '../lib/auth';
 import { Modal } from './ui';
 
 export function EditLeadModal({ lead, onClose }: { lead: Lead; onClose: () => void }) {
@@ -12,6 +13,7 @@ export function EditLeadModal({ lead, onClose }: { lead: Lead; onClose: () => vo
   const toast = useToast();
   const lookups = useLookups();
   const team = useTeam();
+  const { isSuperAdmin } = useMe();
   const unknown = lead.firstName === 'Unknown';
   const [f, setF] = useState({
     firstName: unknown ? '' : lead.firstName, lastName: lead.lastName === '-' ? '' : lead.lastName,
@@ -40,7 +42,7 @@ export function EditLeadModal({ lead, onClose }: { lead: Lead; onClose: () => vo
         <div className="field"><label htmlFor="el-line">Line of insurance</label><select id="el-line" className="input" value={f.line} onChange={set('line')}>{LINES.map((x) => <option key={x}>{x}</option>)}</select></div>
         <div className="field"><label htmlFor="el-source">Source</label><select id="el-source" className="input" value={f.source} onChange={set('source')}>{sources.map((x) => <option key={x}>{x}</option>)}</select></div>
         <div className="field"><label htmlFor="el-agent">Agent</label><select id="el-agent" className="input" value={f.agentId} onChange={set('agentId')}>
-          <option value="">Unassigned</option>
+          {(isSuperAdmin || !lead.agentId) && <option value="" disabled={!isSuperAdmin}>Unassigned</option>}
           {(team.data ?? []).filter((u) => u.active !== false || u.id === f.agentId).sort((a, b) => a.name.localeCompare(b.name)).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select></div>
         <div className="field"><label htmlFor="el-company">Company (commercial)</label><input id="el-company" className="input" value={f.company} onChange={set('company')} /></div>
