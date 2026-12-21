@@ -38,6 +38,8 @@ const SUMMARY: Record<CallResult, (f: string, line: string) => string> = {
   quoted: (_f, l) => `Quoted ${l}. Lead reviewing with household; follow up in two days.`,
   sold: (_f, l) => `Sold ${l}. Policy bound; documents emailed.`,
   lost: () => 'Lost to a retention offer from the current carrier. Candidate for 5-month re-quote.',
+  current_customer: () => 'Already a customer of the agency.',
+  other: () => 'Not a lead.',
   recorded: () => 'Recorded call.',
 };
 

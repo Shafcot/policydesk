@@ -11,7 +11,7 @@ import { env } from '../config.js';
 import { markBad } from './badleads.js';
 import { insertReturning } from '../db/helpers.js';
 import { localAt } from './hours.js';
-import { DEFAULT_SETTINGS, NOT_REACHED, RESULT_STAGE, STAGE_LABELS, type AgencySettings, type CallResult, type Stage } from '../domain.js';
+import { DEFAULT_SETTINGS, NOT_A_LEAD_RESULTS, NOT_REACHED, RESULT_STAGE, STAGE_LABELS, type AgencySettings, type CallResult, type Stage } from '../domain.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Exec = typeof db | Tx;
@@ -130,7 +130,10 @@ export async function recordCall(
       attempts, lastAttemptAt: now, lastCallById: user.id, lockedById: null, lockedAt: null, updatedAt: now,
       ...(reached ? { lastContactAt: now } : {}),
     };
-    if (input.result === 'call_back') {
+    const notALead = (NOT_A_LEAD_RESULTS as readonly string[]).includes(input.result);
+    if (notALead) {
+      Object.assign(patch, { followUpAt: null, callbackRequested: false });
+    } else if (input.result === 'call_back') {
       const t = localAt(st.timezone, 1, 10); // tomorrow 10:00 in the agency's time zone
       Object.assign(patch, { followUpAt: t, callbackRequested: true });
       await tx.insert(appointments).values({ leadId: lead.id, userId: lead.agentId ?? user.id, startsAt: t, durationMin: 15, type: 'Call-back', remindCustomer: false });
@@ -145,7 +148,9 @@ export async function recordCall(
     await tx.update(leads).set(patch).where(eq(leads.id, lead.id));
     if (input.notes) await tx.insert(notes).values({ leadId: lead.id, userId: user.id, body: input.notes });
     // "Sold" moves to Won only once the customer + policy exist (POST /leads/:id/won), so the stage never says Won without a sale.
-    if (input.result !== 'sold') await setStage(tx, lead, stage, { id: user.id, name: user.name }, `call result: ${input.result.replace('_', ' ')}`);
+    // Current Customer / Others: flagged so the lead never comes back to the dialer; the stage stays as it is.
+    if (notALead) await markBad(tx, { ...lead, ...patch } as Lead, input.result as 'current_customer' | 'other', { id: user.id, name: user.name });
+    else if (input.result !== 'sold') await setStage(tx, lead, stage, { id: user.id, name: user.name }, `call result: ${input.result.replace('_', ' ')}`);
     // Never reached after the maximum attempts → flag as Unreachable (shows in the Bad leads report; an admin can clear it).
     if (!reached && attempts >= st.maxAttempts && !lead.lastContactAt && !lead.badReason) {
       await markBad(tx, { ...lead, ...patch } as Lead, 'unreachable', null);

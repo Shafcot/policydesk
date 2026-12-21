@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
 import { useMe } from '../lib/auth';
-import { BAD, BAD_REASONS, isBlockingBad, STAGES, STG, fullName, type CallResult, type LeadDetail, type Stage, MAIN_RESULTS, QUOTE_RESULTS, RES } from '../lib/domain';
+import { BAD, BAD_BUTTONS, NOT_A_LEAD_RESULTS, isBlockingBad, STAGES, STG, fullName, type CallResult, type LeadDetail, type Stage, MAIN_RESULTS, QUOTE_RESULTS, RES } from '../lib/domain';
 import { ago, dur, fdate, fdateY, fdt, ftime, money, toLocalInput } from '../lib/format';
 import { usePublicSettings, useTeam } from '../lib/hooks';
 import { useToast } from '../lib/toast';
@@ -62,6 +62,7 @@ function DrawerBody({ id, onClose, embedded }: { id: string; onClose?: () => voi
   const team = useTeam();
   const [tab, setTab] = useState<'calls' | 'sms' | 'email' | 'notes'>('calls');
   const [won, setWon] = useState(false);
+  const [renewal, setRenewal] = useState(false);
   const [editing, setEditing] = useState(false);
   const [book, setBook] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -84,7 +85,7 @@ function DrawerBody({ id, onClose, embedded }: { id: string; onClose?: () => voi
   });
   const logCall = useMutation({
     mutationFn: (result: CallResult) => api<{ stage: Stage }>(`/leads/${id}/calls`, { method: 'POST', json: { result } }),
-    onSuccess: (r, result) => { refresh(); if (result === 'sold') setWon(true); else toast(`Logged “${RES[result].n}” → ${STG[r.stage].n}`); },
+    onSuccess: (r, result) => { refresh(); if (result === 'sold') setWon(true); else if (result === 'current_customer') { setRenewal(true); setWon(true); toast('Marked as Current Customer · out of the Power Dialer'); } else toast(`Logged “${RES[result].n}” → ${STG[r.stage].n}`); },
     onError: onErr,
   });
 
@@ -144,7 +145,8 @@ function DrawerBody({ id, onClose, embedded }: { id: string; onClose?: () => voi
             ))}
           </div>
           <div className="row" style={{ marginTop: 6, gap: 6 }}><small className="muted">Quote stage:</small>{QUOTE_RESULTS.map((r) => <button key={r.k} className="btn sm ghost" disabled={logCall.isPending} onClick={() => logCall.mutate(r.k)}>{r.n}</button>)}</div>
-          <div className="row bad-row" style={{ marginTop: 6, gap: 6 }}><small className="muted">Bad lead:</small>{BAD_REASONS.map((r) => (
+          <div className="row" style={{ marginTop: 6, gap: 6 }}><small className="muted">Not a new lead:</small>{NOT_A_LEAD_RESULTS.map((r) => <button key={r.k} className={`btn sm ghost ${l.badReason === r.k ? 'on' : ''}`} title={BAD[r.k].hint} disabled={logCall.isPending} onClick={() => logCall.mutate(r.k)}>{r.n}</button>)}</div>
+          <div className="row bad-row" style={{ marginTop: 6, gap: 6 }}><small className="muted">Bad lead:</small>{BAD_BUTTONS.map((r) => (
             <button key={r.k} className={`btn sm ghost ${l.badReason === r.k ? 'on' : ''}`} title={r.hint} disabled={patch.isPending || (!!l.badReason && !isAdmin)}
               onClick={() => { if (l.badReason !== r.k && (!isBlockingBad(r.k) || window.confirm(`Mark ${fullName(l)} as ${r.n}? Calls, texts and emails to this lead will be blocked.`))) patch.mutate({ badReason: r.k }, { onSuccess: () => toast(`Marked as ${r.n}`) }); }}>{r.n}</button>
           ))}</div>
@@ -158,7 +160,7 @@ function DrawerBody({ id, onClose, embedded }: { id: string; onClose?: () => voi
           <div><span>Agent</span>
             <div className="row" style={{ gap: 6 }}>
               <select className="input" value={l.agentId ?? ''} onChange={(e) => patch.mutate({ agentId: e.target.value || null })} aria-label="Assigned agent">
-                <option value="">Unassigned</option>
+                {(isSuperAdmin || !l.agentId) && <option value="" disabled={!isSuperAdmin}>Unassigned</option>}
                 {(team.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}{u.role === 'admin' ? ' (Super Admin)' : ''}</option>)}
               </select>
               {l.agentId !== me.id && <button className="btn sm" disabled={patch.isPending} onClick={() => patch.mutate({ agentId: me.id })}>Assign to me</button>}
@@ -250,7 +252,7 @@ function DrawerBody({ id, onClose, embedded }: { id: string; onClose?: () => voi
           </div>
         </section>
       </div>
-      {won && <WonModal lead={l} onClose={() => setWon(false)} />}
+      {won && <WonModal lead={l} renewal={renewal} onClose={() => { setWon(false); setRenewal(false); }} />}
       {editing && <EditLeadModal lead={l} onClose={() => setEditing(false)} />}
       {deleting && <DeleteLeadsModal ids={[l.id]} label={fullName(l)} onClose={() => setDeleting(false)} onDeleted={() => onClose?.()} />}
       {book && <BookModal leadId={l.id} onClose={() => setBook(false)} />}

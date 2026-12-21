@@ -191,7 +191,16 @@ export function Sales() {
   const [month, setMonth] = useState('');
   const [agent, setAgent] = useState('');
   const { data, isLoading } = useQuery({ queryKey: ['sales', month, agent], queryFn: () => api<Sale[]>(`/sales${qs({ month, agent })}`) });
-  const rows = data ?? [];
+  const [carrier, setCarrier] = useState('');
+  const [line, setLine] = useState('');
+  const [source, setSource] = useState('');
+  const [find, setFind] = useState('');
+  const all = data ?? [];
+  const opts = (k: 'carrier' | 'line' | 'source') => [...new Set(all.map((s) => s[k]).filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b));
+  const needle = find.trim().toLowerCase();
+  const digits = needle.replace(/[^0-9a-z]/g, '');
+  const rows = all.filter((s) => (!carrier || s.carrier === carrier) && (!line || s.line === line) && (!source || (s.source ?? '') === source)
+    && (!needle || s.customerName.toLowerCase().includes(needle) || (!!digits && s.policyNumber.toLowerCase().replace(/[^0-9a-z]/g, '').includes(digits))));
   const total = rows.reduce((a, s) => a + s.premium, 0);
   const monthsQ = useQuery({ queryKey: ['sales-months'], queryFn: () => api<{ key: string; label: string }[]>('/sales/months') });
   const months = (monthsQ.data ?? []).map((m) => [m.key, m.label]);
@@ -202,6 +211,10 @@ export function Sales() {
       <div className="filters" style={{ marginBottom: 12 }}>
         <select className="input" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month"><option value="">All months</option>{months.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select>
         {isAdmin && <select className="input" value={agent} onChange={(e) => setAgent(e.target.value)} aria-label="Agent"><option value="">All agents</option>{(team.data ?? []).filter((u) => u.onReports !== false).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>}
+        <select className="input" value={carrier} onChange={(e) => setCarrier(e.target.value)} aria-label="Carrier"><option value="">All carriers</option>{opts('carrier').map((v) => <option key={v}>{v}</option>)}</select>
+        <select className="input" value={line} onChange={(e) => setLine(e.target.value)} aria-label="Line"><option value="">All lines</option>{opts('line').map((v) => <option key={v}>{v}</option>)}</select>
+        <select className="input" value={source} onChange={(e) => setSource(e.target.value)} aria-label="Lead source"><option value="">All lead sources</option>{opts('source').map((v) => <option key={v}>{v}</option>)}</select>
+        <input className="input grow" type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search customer or policy #" aria-label="Search customer or policy number" />
       </div>
       <div className="kpis" style={{ gridTemplateColumns: 'repeat(3,minmax(0,1fr))' }}>
         <div className="kpi"><div className="eyebrow">Policies sold</div><b>{rows.length}</b></div>
@@ -210,7 +223,7 @@ export function Sales() {
       </div>
       <section className="panel"><div className="tbl-wrap"><table className="tbl"><thead><tr><th>Date</th><th>Customer</th><th>Policy #</th><th>Agent</th><th>Carrier</th><th>Line</th><th>Lead source</th><th className="r">Premium</th></tr></thead><tbody>
         {rows.map((s) => <tr key={s.id}><td>{fdateY(s.soldAt)}</td><td>{s.customerName}</td><td className="mono">{s.policyNumber}</td><td>{s.agentName ?? '—'}</td><td>{s.carrier}</td><td>{s.line}</td><td><span className="tag">{s.source ?? '—'}</span></td><td className="r num">{money(s.premium)}</td></tr>)}
-      </tbody></table>{isLoading && <Loading />}{data && !rows.length && <Empty>No sales in this period.</Empty>}</div></section>
+      </tbody></table>{isLoading && <Loading />}{data && !rows.length && <Empty>{all.length ? 'No sales match these filters.' : 'No sales in this period.'}</Empty>}</div></section>
     </>
   );
 }
