@@ -27,11 +27,18 @@ export const cfg = {
   microsoft: () => ({ tenantId: v('MS_TENANT_ID'), clientId: v('MS_CLIENT_ID'), clientSecret: v('MS_CLIENT_SECRET') }),
   ghl: () => ({ apiKey: v('GHL_API_KEY'), locationId: v('GHL_LOCATION_ID'), inboundKey: v('GHL_INBOUND_KEY') }),
   ringcentral: () => ({ clientId: v('RINGCENTRAL_CLIENT_ID'), clientSecret: v('RINGCENTRAL_CLIENT_SECRET'), server: (v('RINGCENTRAL_SERVER') || 'https://platform.ringcentral.com').replace(/\/$/, '') }),
+  /** Daily backup to Google Drive: the Google OAuth app (entered by the admin) and the connected account (saved by Connect). */
+  gdrive: () => ({ clientId: v('GOOGLE_DRIVE_CLIENT_ID'), clientSecret: v('GOOGLE_DRIVE_CLIENT_SECRET'), keep: Math.min(365, Math.max(1, Number(v('GOOGLE_DRIVE_KEEP')) || 30)),
+    refreshToken: v('GOOGLE_DRIVE_REFRESH_TOKEN'), email: v('GOOGLE_DRIVE_EMAIL'), folderId: v('GOOGLE_DRIVE_FOLDER_ID'), last: v('GOOGLE_DRIVE_LAST') }),
   /** Agency that receives leads from Facebook / Google webhooks (single-agency installs can leave it empty = first agency). */
   defaultAgencyId: () => v('DEFAULT_AGENCY_ID'),
 };
 
 export const enabled = {
+  /** Google app keys entered (Connect can be used). */
+  gdriveApp: () => { const g = cfg.gdrive(); return !!(g.clientId && g.clientSecret); },
+  /** A Google account is connected: daily backups run. */
+  gdrive: () => { const g = cfg.gdrive(); return !!(g.clientId && g.clientSecret && g.refreshToken); },
   voice: () => { const t = cfg.twilio(); return !!(t.accountSid && t.authToken && t.apiKey && t.apiSecret && t.twimlAppSid && cfg.publicApiUrl()); },
   sms: () => { const t = cfg.twilio(); return !!(t.accountSid && t.authToken && (t.messagingServiceSid || t.callerId)); },
   email: () => { const h = cfg.hostMail(); if (h.on) return !!h.from; const s = cfg.sendgrid(); return !!(s.apiKey && s.from); },

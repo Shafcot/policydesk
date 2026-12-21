@@ -21,6 +21,8 @@ import { getVisibleLead } from '../services/scope.js';
 import { stopRuns } from '../services/automation.js';
 import { ensureLeadgenSubscription, facebookCatchup, fbHealth } from '../integrations/facebookCatchup.js';
 import { env } from '../config.js';
+import { DriveError, completeDriveConnect, disconnectDrive, driveAuthorizeUrl, driveBackupRunning, gdriveRedirectUri, lastDriveBackup, readDriveState, runDriveBackup } from '../integrations/gdrive.js';
+import { randomBytes } from 'node:crypto';
 
 export const integrationsRouter = Router();
 
@@ -102,7 +104,7 @@ const GROUP_ON: Record<string, () => boolean> = {
   general: () => !!cfg.publicApiUrl(), twilio: () => enabled.voice() || enabled.sms(), sendgrid: enabled.email, openai: enabled.ai,
   firebase: () => enabled.push() && !!cfg.firebaseWeb().apiKey, facebook: enabled.facebook, google: enabled.googleAds, microsoft: enabled.outlook,
   ringcentral: () => !!(cfg.ringcentral().clientId && cfg.ringcentral().clientSecret),
-  ghl: enabled.ghl, metaads: enabled.metaAds, hostmail: () => cfg.hostMail().on && !!cfg.hostMail().from,
+  ghl: enabled.ghl, metaads: enabled.metaAds, gdrive: enabled.gdrive, hostmail: () => cfg.hostMail().on && !!cfg.hostMail().from,
 };
 /** Not used by this agency: kept working if keys exist, but not listed in Settings → Integrations. */
 const HIDDEN_GROUPS = new Set(['ringcentral', 'hostmail', 'microsoft', 'google', 'openai']);
@@ -114,7 +116,7 @@ integrationsRouter.get('/admin/integrations/keys', requireAdmin, ah<AuthedReques
     publicApiUrl: cfg.publicApiUrl(),
     groups: GROUPS.filter((g) => !HIDDEN_GROUPS.has(g.id)).map((g) => ({
       ...g, connected: GROUP_ON[g.id]?.() ?? false,
-      fields: g.fields.map((f) => { const v = rawSetting(f.key); return { ...f, source: sourceOf(f.key), value: f.secret ? null : v, preview: f.secret && v ? mask(v) : null }; }),
+      fields: g.fields.filter((f) => !f.hidden).map((f) => { const v = rawSetting(f.key); return { ...f, source: sourceOf(f.key), value: f.secret ? null : v, preview: f.secret && v ? mask(v) : null }; }),
     })),
   });
 }));
@@ -135,7 +137,8 @@ const CHECKS: Record<string, [RegExp, string]> = {
 integrationsRouter.put('/admin/integrations/keys', requireAdmin, ah<AuthedRequest>(async (req, res) => {
   const { values } = z.object({ values: z.record(z.string(), z.string().max(20000).nullable()) }).parse(req.body);
   for (const [k, v] of Object.entries(values)) {
-    if (!fieldDef(k)) throw badRequest(`Unknown setting ${k}`);
+    if (!fieldDef(k) || fieldDef(k)?.hidden) throw badRequest(`Unknown setting ${k}`);
+    if (k === 'GOOGLE_DRIVE_KEEP' && v && v.trim() && !/^\d{1,3}$/.test(v.trim())) throw badRequest('Backups to keep must be a number, e.g. 30');
     if (v === null || !v.trim()) continue;
     const check = CHECKS[k];
     if (check && !check[0].test(v.trim())) throw badRequest(check[1]);
@@ -145,6 +148,43 @@ integrationsRouter.put('/admin/integrations/keys', requireAdmin, ah<AuthedReques
   }
   await saveIntegrationSettings(values);
   res.json({ ok: true, status: integrationStatus() });
+}));
+
+/* ---------- Google Drive backups ---------- */
+
+integrationsRouter.get('/admin/backups/drive', requireAdmin, ah<AuthedRequest>(async (_req, res) => {
+  const d = cfg.gdrive();
+  res.json({ appReady: enabled.gdriveApp(), connected: enabled.gdrive(), email: d.email || null, keep: d.keep, redirectUri: gdriveRedirectUri(), running: driveBackupRunning(), last: lastDriveBackup() });
+}));
+integrationsRouter.post('/admin/backups/drive/connect', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+  if (!enabled.gdriveApp()) throw badRequest('Add and save the Google Client ID and Client secret first.');
+  res.json({ url: driveAuthorizeUrl(req.user.id) });
+}));
+integrationsRouter.delete('/admin/backups/drive', requireAdmin, ah<AuthedRequest>(async (_req, res) => {
+  await disconnectDrive();
+  res.json({ ok: true });
+}));
+/** Starts a backup now; it runs in the background (the page checks back for the result). */
+integrationsRouter.post('/admin/backups/drive/run', requireAdmin, ah<AuthedRequest>(async (_req, res) => {
+  if (!enabled.gdrive()) throw badRequest('Connect Google Drive first.');
+  if (driveBackupRunning()) throw badRequest('A backup is already running.');
+  void runDriveBackup().catch(() => undefined);
+  res.json({ started: true });
+}));
+
+/** Google sends the admin back here after they allow access; the small page closes its own popup. */
+mediaRouter.get('/api/gdrive/callback', ah(async (req, res) => {
+  const nonce = randomBytes(16).toString('base64');
+  res.setHeader('Content-Security-Policy', `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'`);
+  const page = (ok: boolean, msg: string) => res.type('html').send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Google Drive</title><body style="font-family:system-ui;max-width:460px;margin:15vh auto;padding:0 16px;color:#0F2347"><h2>${ok ? 'Google Drive connected' : 'Google Drive wasn’t connected'}</h2><p>${msg.replace(/[<>&]/g, '')}</p><p>You can close this window.</p><script nonce="${nonce}">try{window.opener&&window.opener.postMessage({type:'gdrive-connected',ok:${ok}},location.origin)}catch(e){}setTimeout(function(){window.close()},${ok ? 1500 : 8000})</script></body>`);
+  if (req.query.error) return page(false, String(req.query.error) === 'access_denied' ? 'Access was not allowed.' : String(req.query.error));
+  const userId = readDriveState(String(req.query.state ?? ''));
+  const admin = userId ? await db.query.users.findFirst({ where: eq(users.id, userId) }) : null;
+  if (!admin || admin.role !== 'admin' || !admin.active || !req.query.code) return page(false, 'This link expired. Start again from Settings → Integrations.');
+  try {
+    const r = await completeDriveConnect(String(req.query.code));
+    page(true, `Backups will be saved every night to the “Bliss ERP backups” folder${r.email ? ` in ${r.email}` : ''}.`);
+  } catch (e) { page(false, e instanceof DriveError ? e.message : 'Something went wrong'); }
 }));
 
 /** Checks the saved keys against the provider. */
@@ -159,6 +199,17 @@ integrationsRouter.post('/admin/integrations/test/:group', requireAdmin, ah<Auth
       const acct = await twilioClient().api.v2010.accounts(t.accountSid).fetch();
       const missing = [!t.apiKey && 'API key', !t.apiSecret && 'API key secret', !t.twimlAppSid && 'TwiML App'].filter(Boolean);
       return ok(`Connected to "${acct.friendlyName}" (${acct.status}${acct.type === 'Trial' ? ', trial account' : ''}).${missing.length ? ` Browser calling still needs: ${missing.join(', ')}. Use "Set up calling".` : ''}${!t.messagingServiceSid && !t.callerId ? ' Texting needs a Messaging Service SID or default caller ID.' : ''}`);
+    }
+    if (g === 'gdrive') {
+      const d = cfg.gdrive();
+      if (!d.clientId || !d.clientSecret) return fail('Add the Client ID and Client secret first.');
+      // A made-up code: Google answers invalid_grant when the app keys are right, invalid_client when they're wrong.
+      const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: d.clientId, client_secret: d.clientSecret, code: 'bliss-key-check', grant_type: 'authorization_code', redirect_uri: gdriveRedirectUri() }) });
+      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      if (j.error === 'invalid_client' || j.error === 'unauthorized_client') return fail('Google rejected the Client ID or Client secret.');
+      if (!enabled.gdrive()) return ok(`Google accepted the keys. Make sure this redirect address is on the OAuth client: ${gdriveRedirectUri()}. Then click Connect Google Drive.`);
+      const last = lastDriveBackup();
+      return ok(`Connected to ${d.email || 'Google Drive'}.${last ? ` Last backup: ${last.ok ? 'saved' : 'failed'} ${new Date(last.at).toUTCString()}.` : ' The first backup runs tonight, or click Back up now.'}`);
     }
     if (g === 'sendgrid') {
       const s = cfg.sendgrid();
