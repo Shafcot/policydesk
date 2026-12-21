@@ -20,7 +20,8 @@ import { drainInbound, inboundDir } from '../integrations/hostmail.js';
 import { metaAdsHousekeeping } from '../integrations/metaAds.js';
 import { facebookHousekeeping } from '../integrations/facebookCatchup.js';
 import { endPhantomCalls, releaseStaleLocks } from '../integrations/callflow.js';
-import { cfg } from '../integrations/settings.js';
+import { cfg, enabled } from '../integrations/settings.js';
+import { lastDriveBackup, runDriveBackup } from '../integrations/gdrive.js';
 import { receiveReply } from './inbound.js';
 
 const LOCK_KEY = 4207061; // only one worker process does the work at a time
@@ -144,6 +145,14 @@ export async function tick() {
       await once('holidays', a.id, p.date, () => holidays(a.id, p.md));
       await once('followups', a.id, p.date, () => followupsDue(a.id));
       await once('inactive', a.id, p.date, () => inactiveLeads(a.id));
+    }
+    // Google Drive backup: once a night after 2 AM in the (first) agency's time zone, quiet hours.
+    const firstAg = (await db.select({ id: agencies.id }).from(agencies).limit(1))[0];
+    if (firstAg && enabled.gdrive()) {
+      const p = localParts(new Date(), (await getSettings(firstAg.id)).timezone);
+      const last = lastDriveBackup();
+      const waitAfterFailure = !!last && !last.ok && Date.now() - new Date(last.at).getTime() < 3600_000; // a failed night is retried hourly, not every minute
+      if (p.h >= 2 && !waitAfterFailure) await once('gdrive_backup', firstAg.id, p.date, async () => { const r = await runDriveBackup(); if (!r.ok) throw new Error(r.message); });
     }
     // One database backup per day (first agency's date is fine: the backup covers everything).
     const first = (await db.select({ id: agencies.id }).from(agencies).limit(1))[0];

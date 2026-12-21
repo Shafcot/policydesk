@@ -6,7 +6,7 @@ import { env } from '../config.js';
 import { db } from '../db/client.js';
 import { integrationSettings } from '../db/schema.js';
 
-export type Field = { key: string; label: string; secret?: boolean; multiline?: boolean; hint?: string; placeholder?: string };
+export type Field = { key: string; label: string; secret?: boolean; multiline?: boolean; hint?: string; placeholder?: string; /** Saved by Bliss itself (e.g. after Connect); never shown or typed in. */ hidden?: boolean };
 export type Group = { id: string; name: string; about: string; fields: Field[] };
 
 /** Every setting that can be entered in the app. Keys match the environment variable names. */
@@ -77,6 +77,15 @@ export const GROUPS: Group[] = [
     { key: 'MS_TENANT_ID', label: 'Directory (tenant) ID' },
     { key: 'MS_CLIENT_ID', label: 'Application (client) ID' },
     { key: 'MS_CLIENT_SECRET', label: 'Client secret value', secret: true },
+  ] },
+  { id: 'gdrive', name: 'Google Drive: daily backups', about: 'Every night Bliss saves a full copy of its database to a folder called “Bliss ERP backups” in the Google Drive you connect, and keeps the newest copies. One-time setup in Google Cloud Console (console.cloud.google.com): create a project, enable the Google Drive API, set up the OAuth consent screen (External, then Publish app so the connection doesn’t expire), and create an OAuth client ID of type Web application with the redirect address shown below. Paste its Client ID and Client secret here, save, then click Connect Google Drive and sign in with the Google account that should hold the backups. Bliss can only see the files it creates there.', fields: [
+    { key: 'GOOGLE_DRIVE_CLIENT_ID', label: 'Client ID', placeholder: '…apps.googleusercontent.com' },
+    { key: 'GOOGLE_DRIVE_CLIENT_SECRET', label: 'Client secret', secret: true },
+    { key: 'GOOGLE_DRIVE_KEEP', label: 'Backups to keep', placeholder: '30', hint: 'Older backups are deleted from the folder. Default 30 (one month).' },
+    { key: 'GOOGLE_DRIVE_REFRESH_TOKEN', label: 'Connection', secret: true, hidden: true },
+    { key: 'GOOGLE_DRIVE_EMAIL', label: 'Connected account', hidden: true },
+    { key: 'GOOGLE_DRIVE_FOLDER_ID', label: 'Backup folder', hidden: true },
+    { key: 'GOOGLE_DRIVE_LAST', label: 'Last backup', hidden: true },
   ] },
   { id: 'google', name: 'Google Ads lead forms', about: 'The key you enter in the lead form\'s webhook settings.', fields: [
     { key: 'GOOGLE_ADS_WEBHOOK_KEY', label: 'Webhook key', secret: true },

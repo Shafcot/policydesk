@@ -74,6 +74,7 @@ function KeyGroup({ g, open, onToggle }: { g: Group; open: boolean; onToggle: ()
             );
           })}
         </div>
+        {g.id === 'gdrive' && <DriveBackup changed={changed} />}
         {result && <p className={result.ok ? 'ok-note' : 'optout'} role="status">{result.message}</p>}
         <div className="row">
           <button className="btn primary" disabled={!changed || save.isPending} onClick={() => save.mutate(draft)}>{save.isPending ? 'Saving…' : 'Save'}</button>
@@ -84,6 +85,51 @@ function KeyGroup({ g, open, onToggle }: { g: Group; open: boolean; onToggle: ()
         </div>
       </div>}
     </section>
+  );
+}
+
+type DriveStatus = { appReady: boolean; connected: boolean; email: string | null; keep: number; redirectUri: string; running: boolean; last: { at: string; ok: boolean; message: string; bytes?: number } | null };
+
+/** Google Drive backups: connect the Google account (popup), back up now, and the last result. */
+function DriveBackup({ changed }: { changed: boolean }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const st = useQuery({ queryKey: ['drive-backup'], queryFn: () => api<DriveStatus>('/admin/backups/drive'), refetchInterval: (q) => (q.state.data?.running ? 4000 : false) });
+  const refresh = () => { qc.invalidateQueries({ queryKey: ['drive-backup'] }); qc.invalidateQueries({ queryKey: ['integration-keys'] }); };
+  const connect = useMutation({
+    mutationFn: () => api<{ url: string }>('/admin/backups/drive/connect', { method: 'POST' }),
+    onSuccess: ({ url }) => {
+      const w = window.open(url, 'gdrive', 'width=520,height=680');
+      if (!w) { window.location.href = url; return; }
+      const done = (e: MessageEvent) => { if (e.origin === location.origin && e.data?.type === 'gdrive-connected') { window.removeEventListener('message', done); refresh(); if (e.data.ok) toast('Google Drive connected'); } };
+      window.addEventListener('message', done);
+      const t = setInterval(() => { if (w.closed) { clearInterval(t); window.removeEventListener('message', done); refresh(); } }, 1000);
+    },
+    onError: (e) => toast(err(e), 'alert'),
+  });
+  const run = useMutation({ mutationFn: () => api('/admin/backups/drive/run', { method: 'POST' }), onSuccess: () => { toast('Backup started. This takes a minute or two.'); refresh(); }, onError: (e) => toast(err(e), 'alert') });
+  const off = useMutation({ mutationFn: () => api('/admin/backups/drive', { method: 'DELETE' }), onSuccess: () => { refresh(); toast('Google Drive disconnected. Backups already in the Drive stay there.'); }, onError: (e) => toast(err(e), 'alert') });
+  const copy = (t: string) => navigator.clipboard.writeText(t).then(() => toast('Copied'), () => toast(t, 'copy'));
+  const d = st.data;
+  if (!d) return null;
+  const redirect = d.redirectUri.startsWith('/') ? `${location.origin}${d.redirectUri}` : d.redirectUri;
+  const mb = (b?: number) => (b ? ` (${(b / 1048576).toFixed(1)} MB)` : '');
+  return (
+    <div className="field full">
+      <label>Redirect address for the Google OAuth client</label>
+      <div className="row"><span className="mono grow" style={{ wordBreak: 'break-all' }}>{redirect}</span>
+        <button className="icon-btn sm" onClick={() => copy(redirect)} aria-label="Copy redirect address" title="Copy address"><Icon name="copy" className="sm" /></button></div>
+      <p className="help" role="status">
+        {d.connected ? <>Backing up every night to the “Bliss ERP backups” folder in <b>{d.email ?? 'the connected Google Drive'}</b>, keeping the newest {d.keep}.</> : d.appReady ? 'Keys saved. Click Connect Google Drive and sign in with the Google account that should hold the backups.' : 'Save the Client ID and Client secret first, then connect the Google account.'}
+        {d.running ? ' A backup is running now…' : d.last ? <> Last backup: {new Date(d.last.at).toLocaleString()}: {d.last.ok ? `saved${mb(d.last.bytes)}` : d.last.message}</> : null}
+      </p>
+      <div className="row">
+        {!d.connected && <button className="btn" disabled={!d.appReady || changed || connect.isPending} onClick={() => connect.mutate()}>{connect.isPending ? 'Opening Google…' : 'Connect Google Drive'}</button>}
+        {d.connected && <button className="btn" disabled={d.running || run.isPending || changed} onClick={() => run.mutate()}>{d.running || run.isPending ? 'Backing up…' : 'Back up now'}</button>}
+        {d.connected && <button className="btn ghost" disabled={connect.isPending} onClick={() => connect.mutate()}>Change account</button>}
+        {d.connected && <button className="btn ghost danger" disabled={off.isPending} onClick={() => { if (confirm('Stop backing up to this Google Drive? Backups already saved there stay.')) off.mutate(); }}>Disconnect</button>}
+      </div>
+    </div>
   );
 }
 
