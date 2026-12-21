@@ -10,7 +10,7 @@ import { useLookups, usePublicSettings, useTeam, useTemplates, type Template } f
 import { useToast } from '../lib/toast';
 import { Icon } from '../components/Icon';
 import { Avatar, colorFor, Loading, Modal, PageHead, Pill, ResultPill, StagePill } from '../components/ui';
-import { ApiKeys, LeadVendors } from '../components/IntegrationKeys';
+import { ApiKeys, DriveBackup, LeadVendors } from '../components/IntegrationKeys';
 import { AiTextingSettings, CarrierSettings, PhoneMenuSettings, ScriptSettings, TargetSettings, type ExtraSettings } from '../components/SettingsExtra';
 import { BuySearch, prettyNumber, useNumbers } from '../components/NumberPicker';
 
@@ -164,7 +164,7 @@ type Settings = {
 } & ExtraSettings;
 type SettingsResp = { agency: { name: string; brandName: string; brandColor: string | null; logoUrl: string | null }; settings: Settings };
 
-const TABS = [['assignment', 'Lead assignment'], ['calls', 'Call schedule'], ['pipeline', 'Pipeline rules'], ['fields', 'Custom fields'], ['sources', 'Lead sources'], ['templates', 'Message templates'], ['reviews', 'Review links'], ['hours', 'Business hours'], ['brand', 'Branding'], ['optout', 'Opt-out'], ['targets', 'Targets'], ['scripts', 'Call scripts'], ['carriers', 'Carriers'], ['phone', 'Phone menu'], ['ai', 'AI texting'], ['integrations', 'Integrations']] as const;
+const TABS = [['assignment', 'Lead assignment'], ['calls', 'Call schedule'], ['pipeline', 'Pipeline rules'], ['fields', 'Custom fields'], ['sources', 'Lead sources'], ['templates', 'Message templates'], ['reviews', 'Review links'], ['hours', 'Business hours'], ['brand', 'Branding'], ['optout', 'Opt-out'], ['targets', 'Targets'], ['scripts', 'Call scripts'], ['carriers', 'Carriers'], ['phone', 'Phone menu'], ['ai', 'AI texting'], ['backups', 'Backups'], ['integrations', 'Integrations']] as const;
 type Tab = (typeof TABS)[number][0];
 /** Settings only the Super Admin sees: lead-source links and integration keys. */
 const SUPER_TABS: string[] = ['sources', 'integrations'];
@@ -189,7 +189,7 @@ export function SettingsPage() {
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setDraft((d) => ({ ...d, [k]: v }));
   const dirty = Object.keys(draft).length > 0 || Object.keys(agency).length > 0;
   const num = (k: keyof Settings, label: string) => <div className="field"><label htmlFor={`s-${k}`}>{label}</label><input id={`s-${k}`} className="input num" type="number" value={s[k] as number} onChange={(e) => set(k, Number(e.target.value) as never)} /></div>;
-  const savesHere = !['sources', 'templates', 'integrations'].includes(tab);
+  const savesHere = !['sources', 'templates', 'integrations', 'backups'].includes(tab);
 
   return (
     <>
@@ -260,6 +260,7 @@ export function SettingsPage() {
           {tab === 'carriers' && <CarrierSettings s={s} set={set as never} fallback={pub.data?.carriers ?? []} />}
           {tab === 'phone' && <PhoneMenuSettings s={s} set={set as never} />}
           {tab === 'ai' && <AiTextingSettings s={s} set={set as never} />}
+          {tab === 'backups' && <><h2>Backups</h2><DriveBackup mode="tab" /></>}
           {tab === 'integrations' && isSuperAdmin && <Integrations />}
           {savesHere && <div className="row" style={{ justifyContent: 'flex-end' }}>{dirty && <button className="btn" onClick={() => { setDraft({}); setAgency({}); }}>Discard</button>}<button className="btn primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>Save changes</button></div>}
         </div></section>

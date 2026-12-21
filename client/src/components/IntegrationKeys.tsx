@@ -74,7 +74,7 @@ function KeyGroup({ g, open, onToggle }: { g: Group; open: boolean; onToggle: ()
             );
           })}
         </div>
-        {g.id === 'gdrive' && <DriveBackup changed={changed} />}
+        {g.id === 'gdrive' && <DriveBackup mode="keys" />}
         {result && <p className={result.ok ? 'ok-note' : 'optout'} role="status">{result.message}</p>}
         <div className="row">
           <button className="btn primary" disabled={!changed || save.isPending} onClick={() => save.mutate(draft)}>{save.isPending ? 'Saving…' : 'Save'}</button>
@@ -90,8 +90,11 @@ function KeyGroup({ g, open, onToggle }: { g: Group; open: boolean; onToggle: ()
 
 type DriveStatus = { appReady: boolean; connected: boolean; email: string | null; keep: number; redirectUri: string; running: boolean; last: { at: string; ok: boolean; message: string; bytes?: number } | null };
 
-/** Google Drive backups: connect the Google account (popup), back up now, and the last result. */
-function DriveBackup({ changed }: { changed: boolean }) {
+/**
+ * Google Drive backups. mode "tab" (Settings → Backups): the simple card the agency uses, sign in with a Google account
+ * like a phone backup. mode "keys" (Settings → Integrations): the one-time Google app keys' redirect address and status.
+ */
+export function DriveBackup({ mode }: { mode: 'tab' | 'keys' }) {
   const qc = useQueryClient();
   const toast = useToast();
   const st = useQuery({ queryKey: ['drive-backup'], queryFn: () => api<DriveStatus>('/admin/backups/drive'), refetchInterval: (q) => (q.state.data?.running ? 4000 : false) });
@@ -114,22 +117,29 @@ function DriveBackup({ changed }: { changed: boolean }) {
   if (!d) return null;
   const redirect = d.redirectUri.startsWith('/') ? `${location.origin}${d.redirectUri}` : d.redirectUri;
   const mb = (b?: number) => (b ? ` (${(b / 1048576).toFixed(1)} MB)` : '');
-  return (
+  const status = d.running ? 'A backup is running now…' : d.last ? `Last backup: ${new Date(d.last.at).toLocaleString()}: ${d.last.ok ? `saved${mb(d.last.bytes)}` : d.last.message}` : '';
+  if (mode === 'keys') return (
     <div className="field full">
       <label>Redirect address for the Google OAuth client</label>
       <div className="row"><span className="mono grow" style={{ wordBreak: 'break-all' }}>{redirect}</span>
         <button className="icon-btn sm" onClick={() => copy(redirect)} aria-label="Copy redirect address" title="Copy address"><Icon name="copy" className="sm" /></button></div>
-      <p className="help" role="status">
-        {d.connected ? <>Backing up every night to the “Bliss ERP backups” folder in <b>{d.email ?? 'the connected Google Drive'}</b>, keeping the newest {d.keep}.</> : d.appReady ? 'Keys saved. Click Connect Google Drive and sign in with the Google account that should hold the backups.' : 'Save the Client ID and Client secret first, then connect the Google account.'}
-        {d.running ? ' A backup is running now…' : d.last ? <> Last backup: {new Date(d.last.at).toLocaleString()}: {d.last.ok ? `saved${mb(d.last.bytes)}` : d.last.message}</> : null}
-      </p>
+      <p className="help" role="status">{d.connected ? <>Backing up to <b>{d.email ?? 'the connected Google Drive'}</b>. {status}</> : d.appReady ? 'Keys saved. The Google account is connected from Settings → Backups.' : 'Once these keys are saved, the Google account is connected from Settings → Backups.'}</p>
+    </div>
+  );
+  return (
+    <>
+      {d.connected
+        ? <p className="ok-note" role="status">Backing up every night to the “Bliss ERP backups” folder in <b>{d.email ?? 'your Google Drive'}</b>. The newest {d.keep} backups are kept.</p>
+        : <p className="help">Sign in with a Google account and Bliss saves a full copy of all its data to that account’s Google Drive every night, in a folder called “Bliss ERP backups”. Bliss can only see the backups it saves there, nothing else in the Drive.</p>}
+      {!d.appReady && <p className="help">Google Drive backup will be available here once it has been switched on for this account.</p>}
+      {status && <p className={d.last && !d.last.ok && !d.running ? 'optout' : 'help'} role="status">{status}</p>}
       <div className="row">
-        {!d.connected && <button className="btn" disabled={!d.appReady || changed || connect.isPending} onClick={() => connect.mutate()}>{connect.isPending ? 'Opening Google…' : 'Connect Google Drive'}</button>}
-        {d.connected && <button className="btn" disabled={d.running || run.isPending || changed} onClick={() => run.mutate()}>{d.running || run.isPending ? 'Backing up…' : 'Back up now'}</button>}
-        {d.connected && <button className="btn ghost" disabled={connect.isPending} onClick={() => connect.mutate()}>Change account</button>}
+        {!d.connected && <button className="btn primary" disabled={!d.appReady || connect.isPending} onClick={() => connect.mutate()}>{connect.isPending ? 'Opening Google…' : 'Connect Google Drive'}</button>}
+        {d.connected && <button className="btn primary" disabled={d.running || run.isPending} onClick={() => run.mutate()}>{d.running || run.isPending ? 'Backing up…' : 'Back up now'}</button>}
+        {d.connected && <button className="btn" disabled={connect.isPending} onClick={() => connect.mutate()}>Change Google account</button>}
         {d.connected && <button className="btn ghost danger" disabled={off.isPending} onClick={() => { if (confirm('Stop backing up to this Google Drive? Backups already saved there stay.')) off.mutate(); }}>Disconnect</button>}
       </div>
-    </div>
+    </>
   );
 }
 
