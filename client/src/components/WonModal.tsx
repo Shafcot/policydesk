@@ -8,7 +8,8 @@ import { useMe } from '../lib/auth';
 import { useToast } from '../lib/toast';
 import { Modal } from './ui';
 
-export function WonModal({ lead, onClose }: { lead: Lead; onClose: () => void }) {
+/** `renewal`: the lead was marked Current Customer. Recording the renewal is optional and credits the lead's assigned agent. */
+export function WonModal({ lead, onClose, renewal = false }: { lead: Lead; onClose: () => void; renewal?: boolean }) {
   const qc = useQueryClient();
   const toast = useToast();
   const lookups = useLookups();
@@ -22,7 +23,7 @@ export function WonModal({ lead, onClose }: { lead: Lead; onClose: () => void })
   const { me } = useMe();
   const team = useTeam();
   // The sale counts for whoever made it: the person marking it won, unless they pick a teammate.
-  const [soldBy, setSoldBy] = useState(me.id);
+  const [soldBy, setSoldBy] = useState(renewal && lead.agentId ? lead.agentId : me.id);
   // Already a customer (or one policy saved here): further policies are added to the same customer, each its own sale.
   const [added, setAdded] = useState(lead.stage === 'won' ? 1 : 0);
   const save = useMutation({
@@ -38,11 +39,13 @@ export function WonModal({ lead, onClose }: { lead: Lead; onClose: () => void })
     onError: (e) => setErr(e instanceof ApiError ? e.message : 'Could not save'),
   });
   return (
-    <Modal title={added ? `Add another policy · ${fullName(lead)}` : 'Won · create customer & policy'} onClose={onClose}
-      footer={<><button className="btn" onClick={onClose}>{added ? 'Done' : 'Cancel'}</button>
+    <Modal title={added ? `Add another policy · ${fullName(lead)}` : renewal ? 'Current Customer · record the renewal sale' : 'Won · create customer & policy'} onClose={onClose}
+      footer={<><button className="btn" onClick={onClose}>{added ? 'Done' : renewal ? 'Skip, no sale now' : 'Cancel'}</button>
         <button className="btn" disabled={save.isPending || !Number(f.premium)} onClick={() => save.mutate(true)}>Save & add another policy</button>
         <button className="btn primary" disabled={save.isPending || !Number(f.premium)} onClick={() => save.mutate(false)}>{added ? 'Add policy' : 'Create customer & policy'}</button></>}>
-      <p className="muted">{added
+      <p className="muted">{renewal && !added
+        ? `${fullName(lead)} is out of the Power Dialer. If they renewed, record the policy here: the sale goes to the sales ledger for the agent the lead is assigned to.`
+        : added
         ? `${fullName(lead)} is a customer${added > 1 ? ` with ${added} policies saved here` : ''}. This policy is added to them and counts as its own sale.`
         : `${fullName(lead)} becomes a customer with their full history. The sale is added to the ledger and a review request goes out. Selling more than one policy? Use “Save & add another policy”.`}</p>
       <div className="form-grid">

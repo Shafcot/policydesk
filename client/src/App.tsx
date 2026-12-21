@@ -8,6 +8,7 @@ import { Dashboard } from './pages/Dashboard';
 import { Leads } from './pages/Leads';
 import { Pipeline } from './pages/Pipeline';
 import { Dialer } from './pages/Dialer';
+import { CallLog } from './pages/CallLog';
 import { Calendar } from './pages/Calendar';
 import { Inbox } from './pages/Inbox';
 import { Customers, Sales, TargetsPage } from './pages/Book';
@@ -42,6 +43,7 @@ export function App() {
         <Route path="leads" element={<Leads />} />
         <Route path="pipeline" element={<Pipeline />} />
         <Route path="dialer" element={<Dialer />} />
+        <Route path="call-log" element={<CallLog />} />
         <Route path="calendar" element={<Calendar />} />
         <Route path="inbox" element={<Inbox />} />
         <Route path="customers" element={<Customers />} />

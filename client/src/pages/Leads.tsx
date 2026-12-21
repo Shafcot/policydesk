@@ -132,7 +132,7 @@ export function Leads() {
                 <td onClick={(e) => tab === 'intake' && e.stopPropagation()}>
                   {tab === 'intake'
                     ? <select className="input" style={{ padding: '4px 6px', width: 'auto' }} value={l.agentId ?? ''} onChange={(e) => assignOne.mutate({ id: l.id, agentId: e.target.value || null })} aria-label="Assign">
-                      <option value="">Unassigned</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+                      {(isSuperAdmin || !l.agentId) && <option value="" disabled={!isSuperAdmin}>Unassigned</option>}{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
                     : l.agentId ? <div className="who"><Avatar name={names.get(l.agentId) ?? '?'} color={colorFor(l.agentId)} size="sm" /><span>{(names.get(l.agentId) ?? '').split(' ')[0]}</span></div>
                       : <Pill color="--warn">Unassigned</Pill>}
                 </td>

@@ -11,13 +11,16 @@ export const RESULTS = [
   { k: 'no_answer', n: 'No answer', c: '--s9', main: true }, { k: 'voicemail', n: 'Voicemail', c: '--s2', main: true }, { k: 'sent_text', n: 'Sent text message', c: '--s9', main: true },
   { k: 'call_back', n: 'Call back', c: '--s3', main: true }, { k: 'sold', n: 'Sold', c: '--s6', main: true }, { k: 'lost', n: 'Lost', c: '--s7', main: true },
   { k: 'needs_quote', n: 'Needs quote', c: '--s4', main: false }, { k: 'quoted', n: 'Quoted', c: '--s5', main: false },
+  { k: 'current_customer', n: 'Current Customer', c: '--s6', main: false }, { k: 'other', n: 'Others', c: '--s9', main: false },
   { k: 'recorded', n: 'Recorded call', c: '--s9', main: false },
 ] as const;
 export const MAIN_RESULTS = RESULTS.filter((r) => r.main);
 type Pickable = Exclude<(typeof RESULTS)[number], { k: 'recorded' }>;
 /** Results an agent can choose (not the system-only 'recorded'). */
 export const PICKABLE_RESULTS = RESULTS.filter((r): r is Pickable => r.k !== 'recorded');
-export const QUOTE_RESULTS = PICKABLE_RESULTS.filter((r) => !r.main);
+/** Not a new lead: takes the lead out of the dialer for good (Current Customer can then record the renewal sale). */
+export const NOT_A_LEAD_RESULTS = PICKABLE_RESULTS.filter((r) => r.k === 'current_customer' || r.k === 'other');
+export const QUOTE_RESULTS = PICKABLE_RESULTS.filter((r) => !r.main && r.k !== 'current_customer' && r.k !== 'other');
 export type CallResult = (typeof RESULTS)[number]['k'];
 export const RES = Object.fromEntries(RESULTS.map((r) => [r.k, r])) as Record<CallResult, (typeof RESULTS)[number]>;
 
@@ -27,7 +30,11 @@ export const BAD_REASONS = [
   { k: 'unreachable', n: 'Unreachable', c: '--warn', short: 'Unreach.', hint: 'Never answers after all attempts' },
   { k: 'dns', n: 'Do Not Solicit', c: '--s7', short: 'DNS', hint: 'Asked not to be solicited · blocks calls, texts and emails' },
   { k: 'dnc', n: 'Do Not Call', c: '--s7', short: 'DNC', hint: 'On a Do-Not-Call list or asked not to be called · blocks calls, texts and emails' },
+  { k: 'current_customer', n: 'Current Customer', c: '--s6', short: 'Customer', hint: 'Already a customer · kept out of the Power Dialer' },
+  { k: 'other', n: 'Others', c: '--s9', short: 'Others', hint: 'Not a lead (a vendor, carrier, etc.) · kept out of the Power Dialer' },
 ] as const;
+/** The bad-lead buttons (Current Customer and Others are picked as call results instead). */
+export const BAD_BUTTONS = BAD_REASONS.filter((r) => r.k !== 'current_customer' && r.k !== 'other');
 export type BadReason = (typeof BAD_REASONS)[number]['k'];
 export const BAD = Object.fromEntries(BAD_REASONS.map((r) => [r.k, r])) as Record<BadReason, (typeof BAD_REASONS)[number]>;
 export const isBlockingBad = (r: BadReason | null | undefined) => r === 'dns' || r === 'dnc';

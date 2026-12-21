@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { useAuth, useMe } from '../lib/auth';
 import { useCalls, useTick } from '../lib/calls';
-import { BAD_REASONS, MAIN_RESULTS, QUOTE_RESULTS, STG, fullName, isBlockingBad, type Lead } from '../lib/domain';
+import { BAD_BUTTONS, MAIN_RESULTS, NOT_A_LEAD_RESULTS, QUOTE_RESULTS, STG, fullName, isBlockingBad, type Lead } from '../lib/domain';
 import { ago, dur, ftime, pct } from '../lib/format';
 import { usePublicSettings, type CallScript } from '../lib/hooks';
 import { useOpenLead } from '../lib/leadLink';
@@ -69,6 +69,7 @@ export function Dialer() {
         actions={<>
           <button className="btn" disabled={!!a && a.state !== 'ended'} onClick={() => { setPadErr(''); setPad(true); }}><Icon name="phone" className="sm" />Dial pad</button>
           <button className="btn" onClick={() => setSpeed(true)}><Icon name="grid" className="sm" />Speed dial</button>
+          <Link className="btn" to="/call-log"><Icon name="clock" className="sm" />Call log</Link>
         </>} />
       <div className="dialer">
         <div className="stack">
@@ -109,7 +110,8 @@ export function Dialer() {
                     <div className="lbl-sm" style={{ marginBottom: 6 }}>Call result → updates the stage{c.auto ? ' and loads the next lead' : ''}</div>
                     <div className="result-grid six">{MAIN_RESULTS.map((r) => <button key={r.k} className="result-btn" style={{ ['--c' as string]: `var(${r.c})` }} onClick={() => void c.logResult(r.k)}>{r.n}</button>)}</div>
                     <div className="row" style={{ marginTop: 6, gap: 6 }}><small className="muted">Quote stage:</small>{QUOTE_RESULTS.map((r) => <button key={r.k} className="btn sm ghost" onClick={() => void c.logResult(r.k)}>{r.n}</button>)}</div>
-                    <div className="row bad-row" style={{ marginTop: 6, gap: 6 }}><small className="muted">Bad lead:</small>{BAD_REASONS.map((r) => (
+                    <div className="row" style={{ marginTop: 6, gap: 6 }}><small className="muted">Not a new lead:</small>{NOT_A_LEAD_RESULTS.map((r) => <button key={r.k} className="btn sm ghost" onClick={() => void c.logResult(r.k)}>{r.n}</button>)}</div>
+                    <div className="row bad-row" style={{ marginTop: 6, gap: 6 }}><small className="muted">Bad lead:</small>{BAD_BUTTONS.map((r) => (
                       <button key={r.k} className="btn sm ghost" title={r.hint}
                         onClick={() => { if (!isBlockingBad(r.k) || window.confirm(`Mark ${fullName(lead)} as ${r.n}? Calls, texts and emails to this lead will be blocked.`)) void c.logResult(isBlockingBad(r.k) ? 'lost' : 'no_answer', r.k); }}>{r.n}</button>
                     ))}</div>
@@ -179,7 +181,7 @@ export function Dialer() {
       </Modal>}
       {saveLead && a && <NewLeadModal initial={{ phone: pretty(a.number) }} assignToMe note="The lead is added to your leads. Then pick the call result to log this call."
         onClose={() => setSaveLead(false)} onCreated={(l) => { setSaveLead(false); c.attachLead(l); }} />}
-      {c.won && <WonModal lead={c.won} onClose={c.clearWon} />}
+      {c.won && <WonModal lead={c.won} renewal={c.wonRenewal} onClose={c.clearWon} />}
     </>
   );
 }
