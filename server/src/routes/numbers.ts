@@ -288,6 +288,35 @@ numbersRouter.get('/admin/numbers/health', requireAdmin, ah<AuthedRequest>(async
   res.json({ numbers, trust, routing });
 }));
 
+/** Looks for Bliss numbers that aren't in the connected Twilio account in its sub-accounts (read-only). */
+numbersRouter.get('/admin/numbers/elsewhere', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+  if (!twilioRest()) throw badRequest('Twilio is not connected');
+  const c = twilioClient();
+  const main = cfg.twilio().accountSid!;
+  const mine = new Set((await c.incomingPhoneNumbers.list({ limit: 500 })).map((p) => p.phoneNumber));
+  const bliss = await db.select({ number: phoneNumbers.number }).from(phoneNumbers).where(eq(phoneNumbers.agencyId, req.user.agencyId));
+  const userNums = (await db.select({ number: users.twilioNumber }).from(users).where(eq(users.agencyId, req.user.agencyId))).map((u) => u.number).filter((x): x is string => !!x);
+  const missing = [...new Set([...bliss.map((b) => b.number), ...userNums])].filter((n) => !mine.has(n));
+  const accounts = await c.api.v2010.accounts.list({ limit: 100 }).catch(() => []);
+  const found: { number: string; accountSid: string; accountName: string; sid: string }[] = [];
+  for (const a of accounts.filter((x) => x.sid !== main)) {
+    const nums = await c.api.v2010.accounts(a.sid).incomingPhoneNumbers.list({ limit: 500 }).catch(() => []);
+    for (const n of nums) if (missing.includes(n.phoneNumber)) found.push({ number: n.phoneNumber, accountSid: a.sid, accountName: a.friendlyName, sid: n.sid });
+  }
+  res.json({ missing, subaccounts: accounts.filter((x) => x.sid !== main).map((a) => ({ sid: a.sid, name: a.friendlyName, status: a.status })), found });
+}));
+
+/** Moves a number from a sub-account into the connected (main) Twilio account. */
+numbersRouter.post('/admin/numbers/elsewhere/move', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+  if (!twilioRest()) throw badRequest('Twilio is not connected');
+  const b = z.object({ accountSid: z.string().regex(/^AC[0-9a-f]{32}$/), sid: z.string().regex(/^PN[0-9a-f]{32}$/) }).parse(req.body);
+  const c = twilioClient();
+  const main = cfg.twilio().accountSid!;
+  const moved = await c.api.v2010.accounts(b.accountSid).incomingPhoneNumbers(b.sid).update({ accountSid: main });
+  await db.update(phoneNumbers).set({ twilioSid: moved.sid }).where(and(eq(phoneNumbers.agencyId, req.user.agencyId), eq(phoneNumbers.number, moved.phoneNumber)));
+  res.json({ ok: true, number: moved.phoneNumber, sid: moved.sid });
+}));
+
 /** Trust Hub: what's registered, read-only. */
 numbersRouter.get('/admin/trust', requireAdmin, ah<AuthedRequest>(async (req, res) => {
   if (!twilioRest()) throw badRequest('Twilio is not connected');
