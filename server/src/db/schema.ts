@@ -157,7 +157,7 @@ export const calls = mysqlTable('calls', {
   /** Twilio CallSid of the agent's call leg, used to attach the recording. */
   twilioSid: varchar('twilio_sid', { length: 64 }),
   transcriptStatus: varchar('transcript_status', { length: 20 }),
-}, (t) => ({ i0: index('calls_lead_idx').on(t.leadId), i1: index('calls_user_started_idx').on(t.userId, t.startedAt) }));
+}, (t) => ({ i0: index('calls_lead_idx').on(t.leadId), i1: index('calls_user_started_idx').on(t.userId, t.startedAt), i2: index('calls_twilio_sid_idx').on(t.twilioSid) }));
 
 export const notes = mysqlTable('notes', {
   id: id(),
@@ -363,12 +363,14 @@ export const liveCalls = mysqlTable('live_calls', {
   /** Transfer in progress: target leg, mode and label. */
   /** Inbound: every browser rung for this call at once ({ userId, sid }); the first to answer gets it. */
   ringLegs: json('ring_legs').$type<{ userId: string; sid: string }[] | null>(),
+  /** Last keypad press sent: the customer's leg steps out of the room for a moment to play the tones, which isn't a hang-up. */
+  digitsAt: ts('digits_at'),
   transfer: json('transfer').$type<{ mode: 'warm' | 'blind' | 'add'; callSid?: string; userId?: string | null; number?: string | null; label: string; state: 'ringing' | 'joined' | 'handoff' | 'failed' } | null>(),
   answeredAt: ts('answered_at'),
   endedAt: ts('ended_at'),
   endReason: varchar('end_reason', { length: 40 }),
   createdAt: createdAt(),
-}, (t) => ({ i0: index('live_calls_agency_status_idx').on(t.agencyId, t.status), i1: index('live_calls_agent_sid_idx').on(t.agentCallSid) }));
+}, (t) => ({ i0: index('live_calls_agency_status_idx').on(t.agencyId, t.status), i1: index('live_calls_agent_sid_idx').on(t.agentCallSid), i2: index('live_calls_status_created_idx').on(t.status, t.createdAt), i3: index('live_calls_customer_created_idx').on(t.customerNumber, t.createdAt) }));
 
 /** Voicemails left for an agent (or the agency when nobody was routed). */
 export const voicemails = mysqlTable('voicemails', {
