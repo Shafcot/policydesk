@@ -267,7 +267,7 @@ numbersRouter.get('/admin/numbers/health', requireAdmin, ah<AuthedRequest>(async
       const c = twilioClient();
       const profiles = await c.trusthub.v1.customerProfiles.list({ limit: 20 });
       const products = await c.trusthub.v1.trustProducts.list({ limit: 50 });
-      const find = (re: RegExp) => products.find((p) => re.test(`${p.friendlyName} ${p.policySid}`))?.status ?? 'not started';
+      const find = (re: RegExp) => products.find((p) => re.test(`${p.friendlyName} ${p.policySid === 'RN7a97559effdf62d00f4298208492a5ea' ? 'shaken' : p.policySid === 'RNf3db3cd1fe25fcfd3c3ded065c8fea53' ? 'cnam' : p.policySid}`))?.status ?? 'not started';
       trust = [
         { item: 'Business profile (Trust Hub)', status: profiles[0]?.status ?? 'not started' },
         { item: 'SHAKEN/STIR (calls show as verified)', status: find(/shaken|stir/i) },

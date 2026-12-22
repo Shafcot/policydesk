@@ -5,6 +5,8 @@ import { twilioClient } from './twilio.js';
 
 export type TrustKind = 'shaken' | 'cnam';
 const POLICY_NAME: Record<TrustKind, RegExp> = { shaken: /shaken|stir/i, cnam: /cnam/i };
+/** Twilio's published policy SIDs (used when the policy's name doesn't say what it is). */
+export const POLICY_SID: Record<TrustKind, string> = { shaken: 'RN7a97559effdf62d00f4298208492a5ea', cnam: 'RNf3db3cd1fe25fcfd3c3ded065c8fea53' };
 const LABEL: Record<TrustKind, string> = { shaken: 'SHAKEN/STIR', cnam: 'CNAM' };
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -16,7 +18,7 @@ async function businessProfile() {
 
 async function policyFor(kind: TrustKind) {
   const all = await twilioClient().trusthub.v1.policies.list({ limit: 100 });
-  return all.find((p) => POLICY_NAME[kind].test(p.friendlyName)) ?? null;
+  return all.find((p) => p.sid === POLICY_SID[kind]) ?? all.find((p) => POLICY_NAME[kind].test(p.friendlyName)) ?? { sid: POLICY_SID[kind], friendlyName: LABEL[kind] };
 }
 
 /** What is set up today, read-only. */
@@ -31,8 +33,14 @@ export async function trustOverview(numberSids: string[]) {
     profile: profile && { sid: profile.sid, name: profile.friendlyName, status: profile.status, email: profile.email },
     numbersOnProfile: numberSids.filter((s) => onProfileSet.has(s)).length,
     numbers: numberSids.length,
-    products: products.map((p) => ({ sid: p.sid, name: p.friendlyName, status: p.status, policy: policies.find((x) => x.sid === p.policySid)?.friendlyName ?? p.policySid, errors: p.errors })),
-    policies: policies.filter((p) => /shaken|stir|cnam/i.test(p.friendlyName)).map((p) => ({ sid: p.sid, name: p.friendlyName, requirements: p.requirements })),
+    products: await Promise.all(products.map(async (p) => ({
+      sid: p.sid, name: p.friendlyName, status: p.status, policySid: p.policySid,
+      policy: policies.find((x) => x.sid === p.policySid)?.friendlyName ?? null,
+      kind: p.policySid === POLICY_SID.shaken ? 'shaken' : p.policySid === POLICY_SID.cnam ? 'cnam' : null,
+      numbers: (await c.trusthub.v1.trustProducts(p.sid).trustProductsChannelEndpointAssignment.list({ limit: 500 })).length,
+      errors: p.errors,
+    }))),
+    policies: policies.map((p) => ({ sid: p.sid, name: p.friendlyName })),
   };
 }
 
@@ -51,12 +59,25 @@ export async function registerTrust(kind: TrustKind, numberSids: string[], o: { 
   // 1. The numbers have to be on the business profile first.
   const onProfile = new Set((await c.trusthub.v1.customerProfiles(profile.sid).customerProfilesChannelEndpointAssignment.list({ limit: 500 })).map((a) => a.channelEndpointSid));
   for (const sid of numberSids.filter((s) => !onProfile.has(s))) {
+    if (!o.submit) { steps.push(`would add ${sid} to the business profile`); continue; }
     try { await c.trusthub.v1.customerProfiles(profile.sid).customerProfilesChannelEndpointAssignment.create({ channelEndpointType: 'phone-number', channelEndpointSid: sid }); steps.push(`added ${sid} to the business profile`); } catch (e) { steps.push(`${sid} not added to the business profile: ${errText(e)}`); }
   }
 
   // 2. The registration itself (a draft until submitted).
   const existing = (await c.trusthub.v1.trustProducts.list({ limit: 50 })).filter((p) => p.policySid === policy.sid);
-  const live = existing.find((p) => ['pending-review', 'in-review', 'twilio-approved'].includes(p.status));
+  const approved = existing.find((p) => p.status === 'twilio-approved');
+  if (approved) {
+    // Already approved: just make sure every number is on it (numbers can be added to an approved registration).
+    const tpA = c.trusthub.v1.trustProducts(approved.sid);
+    const have = new Set((await tpA.trustProductsChannelEndpointAssignment.list({ limit: 500 })).map((a) => a.channelEndpointSid));
+    for (const sid of numberSids.filter((s) => !have.has(s))) {
+      if (!o.submit) { steps.push(`would add ${sid}`); continue; }
+      try { await tpA.trustProductsChannelEndpointAssignment.create({ channelEndpointType: 'phone-number', channelEndpointSid: sid }); steps.push(`added ${sid}`); } catch (e) { steps.push(`${sid} not added: ${errText(e)}`); }
+    }
+    steps.push(`numbers on the approved registration: ${(await tpA.trustProductsChannelEndpointAssignment.list({ limit: 500 })).length}`);
+    return { kind, sid: approved.sid, status: approved.status, steps, evaluation: null };
+  }
+  const live = existing.find((p) => ['pending-review', 'in-review'].includes(p.status));
   if (live) return { kind, sid: live.sid, status: live.status, steps: [...steps, `already ${live.status}; nothing changed`], evaluation: null };
   let product = existing.find((p) => p.status === 'draft');
   if (!product) {
