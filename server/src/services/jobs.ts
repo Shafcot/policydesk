@@ -19,7 +19,7 @@ import { attachRecording } from '../integrations/delivery.js';
 import { drainInbound, inboundDir } from '../integrations/hostmail.js';
 import { metaAdsHousekeeping } from '../integrations/metaAds.js';
 import { facebookHousekeeping } from '../integrations/facebookCatchup.js';
-import { endPhantomCalls, releaseStaleLocks } from '../integrations/callflow.js';
+import { endPhantomCalls, releaseStaleLocks, startDialWatch } from '../integrations/callflow.js';
 import { cfg, enabled } from '../integrations/settings.js';
 import { lastDriveBackup, runDriveBackup } from '../integrations/gdrive.js';
 import { receiveReply } from './inbound.js';
@@ -207,6 +207,7 @@ export function startWorker(everyMs = 15_000) {
   let busy = false;
   const run = async () => { if (busy || sleeping()) return; busy = true; try { await tick(); } catch (e) { console.error('worker tick failed', e); } finally { busy = false; } };
   setTimeout(run, 2000);
+  startDialWatch().unref();
   return setInterval(run, everyMs);
 }
 

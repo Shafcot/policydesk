@@ -7,7 +7,7 @@
 //   Transfer: a third leg (another agent's browser or any number) joins the room; the first agent leaves.
 import { MENU_HOLD_MESSAGE } from '../domain.js';
 import express, { Router } from 'express';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { callRecordings, leads, liveCalls, notes, phoneNumbers, users, voicemails } from '../db/schema.js';
 import type { User } from '../db/schema.js';
@@ -90,7 +90,7 @@ async function endRoom(c: Live, reason: string) {
   // End the room, then any leg still ringing or connected (a customer still ringing isn't in the room yet).
   if (c.conferenceSid) await twilioClient().conferences(c.conferenceSid).update({ status: 'completed' }).catch((e) => console.warn('ending conference failed', e?.message));
   for (const sid of [c.agentCallSid, c.customerCallSid, c.transfer?.callSid]) {
-    if (!sid) continue;
+    if (!sid || sid === 'dialing') continue;
     await twilioClient().calls(sid).update({ status: 'completed' }).catch(() => twilioClient().calls(sid).update({ status: 'canceled' })).catch(() => undefined);
   }
   await setOnCall(c.agentId, false);
@@ -109,7 +109,7 @@ export async function releaseLock(leadId: string) {
 /** Outbound calls where the customer was never dialled (the browser joined, then the dial-out never happened): after
  *  1 minute they are not real calls. Close them, hang up the agent's leg if it is still open, and free the lead. */
 export async function endPhantomCalls() {
-  const rows = await db.select().from(liveCalls).where(and(eq(liveCalls.direction, 'out'), eq(liveCalls.status, 'ringing'), isNull(liveCalls.customerCallSid), sql`${liveCalls.createdAt} < now() - interval 1 minute`));
+  const rows = await db.select().from(liveCalls).where(and(eq(liveCalls.direction, 'out'), eq(liveCalls.status, 'ringing'), or(isNull(liveCalls.customerCallSid), eq(liveCalls.customerCallSid, DIALING)), sql`${liveCalls.createdAt} < now() - interval 1 minute`));
   for (const c of rows) {
     const done = await patchLive(c.id, { status: 'ended', endedAt: new Date(), endReason: 'stale' });
     if (c.agentCallSid && cfg.twilio().accountSid) await twilioClient().calls(c.agentCallSid).update({ status: 'completed' }).catch(() => undefined);
@@ -117,6 +117,62 @@ export async function endPhantomCalls() {
     await push(done, 'ended').catch(() => undefined);
   }
   return rows.length;
+}
+
+/* ---------------- Dialling the customer (outbound) ---------------- */
+
+const DIALING = 'dialing';
+
+/**
+ * Dials the customer into an outbound call's room, exactly once: whichever trigger gets here first claims the call
+ * (Twilio's "agent joined" notice, the timers set when the call starts, or the dial watch).
+ */
+async function dialCustomer(id: string, why: string) {
+  const r = await db.update(liveCalls).set({ customerCallSid: DIALING })
+    .where(and(eq(liveCalls.id, id), eq(liveCalls.direction, 'out'), eq(liveCalls.status, 'ringing'), isNull(liveCalls.customerCallSid)));
+  if (!((r as unknown as [{ affectedRows?: number }])[0]?.affectedRows)) return false;
+  const c = (await live(id))!;
+  const agent = c.agentId ? await db.query.users.findFirst({ where: eq(users.id, c.agentId) }) : null;
+  try {
+    const call = await twilioClient().calls.create({
+      to: c.customerNumber, from: await callerIdFor(agent), timeout: 60, // long enough to reach the customer's voicemail
+      url: hook('customer-join', c.id), statusCallback: hook('customer-status', c.id), statusCallbackEvent: ['ringing', 'answered', 'completed'],
+    });
+    await patchLive(c.id, { customerCallSid: call.sid });
+    if (why !== 'agent joined') console.warn(`call ${c.id}: customer dialled by ${why} (Twilio's join notice didn't arrive in time)`);
+  } catch (e) {
+    console.error('dialing customer failed', e);
+    await endRoom({ ...c, customerCallSid: null }, 'failed');
+  }
+  return true;
+}
+
+/** Backup: the agent's leg is connected but the customer hasn't been dialled yet → dial now. */
+async function ensureCustomerDialed(id: string) {
+  const c = await live(id);
+  if (!c || c.direction !== 'out' || c.status !== 'ringing' || c.customerCallSid || !c.agentCallSid) return;
+  const st = await twilioClient().calls(c.agentCallSid).fetch().then((x) => x.status).catch(() => null);
+  if (st === 'in-progress') await dialCustomer(c.id, 'dial watch');
+  else if (st && ['completed', 'canceled', 'failed', 'busy', 'no-answer'].includes(st)) await endRoom(c, 'completed'); // the agent hung up before it rang
+}
+
+/** Checks a new outbound call a few times in its first seconds (the dial watch keeps checking after that). */
+function watchNewCall(id: string) {
+  for (const ms of [3000, 6000, 10000]) setTimeout(() => { ensureCustomerDialed(id).catch((e) => console.warn('dial check failed', e?.message)); }, ms).unref();
+}
+
+/** Every few seconds: outbound calls waiting on the customer leg (all app processes; the claim makes it once). */
+export function startDialWatch(everyMs = 3000) {
+  let busy = false;
+  const run = async () => {
+    if (busy || !cfg.twilio().accountSid) return;
+    busy = true;
+    try {
+      const rows = await db.select({ id: liveCalls.id }).from(liveCalls).where(and(eq(liveCalls.direction, 'out'), eq(liveCalls.status, 'ringing'), isNull(liveCalls.customerCallSid), sql`${liveCalls.createdAt} > now() - interval 2 minute`, sql`${liveCalls.createdAt} < now() - interval 3 second`)).limit(50);
+      for (const r of rows) await ensureCustomerDialed(r.id).catch((e) => console.warn('dial check failed', e?.message));
+    } catch (e) { console.warn('dial watch failed', (e as Error)?.message); } finally { busy = false; }
+  };
+  return setInterval(run, everyMs);
 }
 
 /** Locks left behind by calls that ended without a result (Bliss closed, page reloaded): released after 10 minutes. */
@@ -175,6 +231,7 @@ callWebhooks.post('/voice', form, requireTwilioSignature, ah(async (req, res) =>
   joinRoom(vr, c.id, { label: 'agent' });
   await push(c, 'ringing');
   xml(res, vr);
+  watchNewCall(c.id);
 }));
 
 /** The customer answered an outbound call: optional recording notice, then into the room. */
@@ -212,20 +269,8 @@ callWebhooks.post('/conf-events', form, requireTwilioSignature, ah(async (req, r
   const sid = String(req.body.CallSid ?? '');
   if (ev === 'conference-start' || (!c.conferenceSid && req.body.ConferenceSid)) await patchLive(c.id, { conferenceSid: String(req.body.ConferenceSid) });
   const fresh = (await live(c.id))!;
-  if (ev === 'participant-join' && fresh.direction === 'out' && sid === fresh.agentCallSid && !fresh.customerCallSid && fresh.status !== 'ended') {
-    // Agent is in the room: dial the customer into it.
-    const agent = fresh.agentId ? await db.query.users.findFirst({ where: eq(users.id, fresh.agentId) }) : null;
-    try {
-      const call = await twilioClient().calls.create({
-        to: fresh.customerNumber, from: await callerIdFor(agent), timeout: 60, // long enough to reach the customer's voicemail
-        url: hook('customer-join', fresh.id), statusCallback: hook('customer-status', fresh.id), statusCallbackEvent: ['ringing', 'answered', 'completed'],
-      });
-      await patchLive(fresh.id, { customerCallSid: call.sid });
-    } catch (e) {
-      console.error('dialing customer failed', e);
-      await endRoom(fresh, 'failed');
-    }
-  }
+  // Agent is in the room: dial the customer into it (the dial watch below is the backup if this notice is late or lost).
+  if (ev === 'participant-join' && fresh.direction === 'out' && sid === fresh.agentCallSid) await dialCustomer(fresh.id, 'agent joined');
   if (ev === 'participant-join' && fresh.direction === 'out' && sid && sid === fresh.customerCallSid) await markAnswered(fresh);
   if (ev === 'participant-leave' && fresh.status !== 'ended') {
     const handoff = fresh.transfer && (fresh.transfer.mode === 'blind' || fresh.transfer.state === 'handoff');
