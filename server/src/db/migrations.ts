@@ -98,11 +98,12 @@ const EXTRA_TABLES = [
     PRIMARY KEY (agency_id, campaign_id)
   ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ];
-async function ensureColumns() {
+export async function ensureColumns() {
   for (const ddl of EXTRA_TABLES) await pool.query(ddl);
   for (const [table, column, ddl] of EXTRA_COLUMNS) {
     const [rows] = await pool.query('SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', [table, column]) as unknown as [unknown[]];
-    if (!rows.length) await pool.query(`ALTER TABLE \`${table}\` ADD \`${column}\` ${ddl}`);
+    // Two app processes can start together after an update: if the other one added the column first, that's fine.
+    if (!rows.length) await pool.query(`ALTER TABLE \`${table}\` ADD \`${column}\` ${ddl}`).catch((e) => { if (e?.code !== 'ER_DUP_FIELDNAME') throw e; });
   }
   for (const [table, name, columns] of EXTRA_INDEXES) {
     const [rows] = await pool.query('SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ? LIMIT 1', [table, name]) as unknown as [unknown[]];
