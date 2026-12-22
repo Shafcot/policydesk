@@ -10,7 +10,7 @@ const list = (arr: () => unknown[]) => ({ list: async () => arr(), create: async
 const fake = {
   trusthub: { v1: {
     customerProfiles: Object.assign((sid: string) => ({ customerProfilesChannelEndpointAssignment: list(() => [{ channelEndpointSid: 'PN1' }]) }), { list: async () => [{ sid: 'BU1', status: 'twilio-approved', friendlyName: 'Kriener Agency', email: 'owner@example.com' }] }),
-    policies: { list: async () => [{ sid: 'RNshaken', friendlyName: 'SHAKEN/STIR' }, { sid: 'RNcnam', friendlyName: 'CNAM Trust Product' }] },
+    policies: { list: async () => [{ sid: 'RN7a97559effdf62d00f4298208492a5ea', friendlyName: 'SHAKEN/STIR' }, { sid: 'RNf3db3cd1fe25fcfd3c3ded065c8fea53', friendlyName: 'CNAM Trust Product' }] },
     endUsers: { create: async (v: Record<string, unknown>) => { ops.push(`enduser ${JSON.stringify(v)}`); return { sid: 'IT1' }; } },
     trustProducts: Object.assign((sid: string) => ({
       trustProductsEntityAssignments: list(() => []),
@@ -45,9 +45,19 @@ describe('trust hub', () => {
     expect(ops.some((o) => o.includes('Farmers Ins'))).toBe(true);
   });
   it('leaves one already in review alone', async () => {
-    products = [{ sid: 'BUx', policySid: 'RNshaken', status: 'pending-review', friendlyName: 'x' }];
+    products = [{ sid: 'BUx', policySid: 'RN7a97559effdf62d00f4298208492a5ea', status: 'pending-review', friendlyName: 'x' }];
     const r = await registerTrust('shaken', ['PN1'], { submit: true });
     expect(r.status).toBe('pending-review');
     expect(ops.length).toBe(0);
+  });
+  it('adds missing numbers to an already approved registration (only when told to)', async () => {
+    products = [{ sid: 'BUok', policySid: 'RN7a97559effdf62d00f4298208492a5ea', status: 'twilio-approved', friendlyName: 'x' }];
+    const dry = await registerTrust('shaken', ['PN1', 'PN2'], { submit: false });
+    expect(dry.steps.some((x) => x.includes('would add PN2'))).toBe(true);
+    expect(ops.length).toBe(0);
+    const r = await registerTrust('shaken', ['PN1', 'PN2'], { submit: true });
+    expect(r.status).toBe('twilio-approved');
+    expect(ops.filter((o) => o.includes('"channelEndpointSid":"PN2"')).length).toBe(2); // profile + registration
+    expect(ops.some((o) => o.startsWith('product') || o.startsWith('submit'))).toBe(false);
   });
 });
