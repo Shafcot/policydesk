@@ -6,7 +6,7 @@ import { appointments, calls, customers, leads, liveCalls, messages, notes, poli
 import { signPath } from '../integrations/signed.js';
 import { BAD_REASONS, LOGGABLE_RESULTS, LINES, STAGES, lineType } from '../domain.js';
 import { markBad } from '../services/badleads.js';
-import { ah, badRequest, forbidden } from '../lib/http.js';
+import { ah, badRequest, forbidden, HttpError } from '../lib/http.js';
 import { isAdmin, isManager, requireAdmin, type AuthedRequest } from '../middleware/auth.js';
 import { assertCanCall, getViewableLead, getVisibleLead, viewScope } from '../services/scope.js';
 import { assignmentPool, getSettings, notify, pickAgent, recordCall, setStage } from '../services/rules.js';
@@ -292,6 +292,8 @@ leadsRouter.post('/:id/calls', ah<AuthedRequest>(async (req, res) => {
 leadsRouter.post('/:id/lock', ah<AuthedRequest>(async (req, res) => {
   const lead = await getVisibleLead(req.user, String(req.params.id));
   assertCanCall(req.user, lead);
+  // The Power Dialer never calls a bad lead, even one marked bad after this screen loaded its queue. Calling it by hand is fine.
+  if (req.body?.auto === true && lead.badReason) throw new HttpError(409, 'Skipped: this lead was marked as a bad lead', 'bad_lead');
   await db.update(leads).set({ lockedById: req.user.id, lockedAt: new Date() }).where(eq(leads.id, lead.id));
   res.json({ ok: true });
 }));

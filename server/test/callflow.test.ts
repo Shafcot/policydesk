@@ -441,19 +441,34 @@ describe('call lock, keypad and answered backstop', () => {
     await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-leave', CallSid: cust });
   });
 
-  it('plays keypad presses into the customer side of the call', async () => {
-    const { id, maya, customerSid } = await outbound();
+  it('sends real key presses on the customer side, and the call carries on', async () => {
+    const { id, agentSid, customerSid } = await outbound();
     const a = await as(MAYA);
     expect((await a.post(`/api/calls/live/${id}/digits`, { digits: '1#' })).status).toBe(200);
-    const op = log.find((o) => o[0] === 'participant.update' && o[1] === customerSid)!;
-    expect(String(op[2].announceUrl)).toContain('/webhooks/twilio/dtmf-announce?d=1%23');
-    const tw = await hook('dtmf-announce?d=1%23', {});
-    expect(tw.text).toContain('/dtmf/1.wav'); expect(tw.text).toContain('/dtmf/pound.wav');
-    const wav = await request(app).get('/webhooks/twilio/dtmf/pound.wav');
-    expect(wav.status).toBe(200); expect(wav.headers['content-type']).toContain('audio/wav');
-    expect((await a.post(`/api/calls/live/${id}/digits`, { digits: 'abc' })).status).toBe(400);
-    expect(maya).toBeTruthy();
+    const op = log.find((o) => o[0] === 'call.update' && o[1] === customerSid)!;
+    const tw = String(op[2].twiml);
+    expect(tw).toContain('<Play digits="1#"');
+    expect(tw.indexOf('<Play')).toBeLessThan(tw.indexOf('<Conference')); // tones first, then back into the room
+    expect(roomId(tw)).toBe(id);
+    // Stepping out to play the tones is not a hang-up.
+    legStatus.set(customerSid, 'in-progress');
     await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-leave', CallSid: customerSid });
+    expect((await lc(id)).status).toBe('active');
+    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-join', CallSid: customerSid });
+    expect((await lc(id)).status).toBe('active');
+    expect((await a.post(`/api/calls/live/${id}/digits`, { digits: 'abc' })).status).toBe(400);
+    // They really hang up right after a key press: the call ends.
+    await hook(`customer-status?id=${id}`, { CallStatus: 'completed', CallSid: customerSid });
+    expect((await lc(id)).status).toBe('ended');
+    expect(agentSid).toBeTruthy();
+  });
+
+  it('ends the call when they hang up right after a key press, even if only the room reports it', async () => {
+    const { id, customerSid } = await outbound();
+    expect((await (await as(MAYA)).post(`/api/calls/live/${id}/digits`, { digits: '2' })).status).toBe(200);
+    legStatus.set(customerSid, 'completed');
+    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-leave', CallSid: customerSid });
+    expect((await lc(id)).status).toBe('ended');
   });
 });
 
@@ -507,28 +522,24 @@ describe('dialling the customer always happens, exactly once', () => {
     await db.update(leads).set({ lockedById: null }).where(eq(leads.id, lead.id));
   });
 
-  it('dials anyway when the "agent joined" notice never arrives', async () => {
+  it('dials straight away, without waiting for the "agent joined" notice, and never twice', async () => {
     const { id, agentSid, lead } = await startCall();
+    await expect.poll(dials, { timeout: 1000 }).toBe(1);
     legStatus.set(agentSid, 'in-progress');
     await new Promise((r) => setTimeout(r, 3600));
-    expect(dials()).toBe(1);
-    expect((await lc(id)).customerCallSid).toMatch(/^CA/);
-    expect((await lc(id)).status).toBe('ringing');
-    // A late notice afterwards doesn't dial a second time.
     await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-join', CallSid: agentSid });
     expect(dials()).toBe(1);
+    expect((await lc(id)).status).toBe('ringing');
     await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-leave', CallSid: agentSid });
     await db.update(leads).set({ lockedById: null }).where(eq(leads.id, lead.id));
   });
 
-  it('does not dial while the agent leg is still connecting', async () => {
-    const { id, lead, agentSid } = await startCall();
+  it('stops ringing the customer when the agent never made it into the call', async () => {
+    const { id, agentSid } = await startCall();
+    legStatus.set(agentSid, 'completed');
     await new Promise((r) => setTimeout(r, 3600));
-    expect(dials()).toBe(0);
-    expect((await lc(id)).customerCallSid).toBeNull();
-    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-join', CallSid: agentSid });
-    expect(dials()).toBe(1);
-    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-leave', CallSid: agentSid });
-    await db.update(leads).set({ lockedById: null }).where(eq(leads.id, lead.id));
+    const c = await lc(id);
+    expect(c.status).toBe('ended');
+    expect(log.some((o) => o[0] === 'call.update' && o[1] === c.customerCallSid && o[2].status === 'completed')).toBe(true);
   });
 });
