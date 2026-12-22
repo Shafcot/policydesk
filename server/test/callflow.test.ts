@@ -486,3 +486,49 @@ describe('missed callers nobody was assigned to', () => {
     expect(n.some((x) => x.body.includes('(round robin)'))).toBe(true);
   });
 });
+
+describe('dialling the customer always happens, exactly once', () => {
+  async function startCall() {
+    const maya = await user(MAYA);
+    const lead = (await db.select().from(leads).where(and(eq(leads.agentId, maya.id), isNull(leads.lockedById))))[0];
+    const agentSid = sid();
+    const r = await hook('voice', { From: `client:${maya.id}`, CallSid: agentSid, leadId: lead.id });
+    return { id: roomId(r.text), agentSid, lead };
+  }
+  const dials = () => log.filter((o) => o[0] === 'call.create').length;
+
+  it('dials once even when Twilio sends the "agent joined" notice twice', async () => {
+    const { id, agentSid, lead } = await startCall();
+    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-join', CallSid: agentSid });
+    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-join', CallSid: agentSid });
+    expect(dials()).toBe(1);
+    expect((await lc(id)).customerCallSid).toMatch(/^CA/);
+    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-leave', CallSid: agentSid });
+    await db.update(leads).set({ lockedById: null }).where(eq(leads.id, lead.id));
+  });
+
+  it('dials anyway when the "agent joined" notice never arrives', async () => {
+    const { id, agentSid, lead } = await startCall();
+    legStatus.set(agentSid, 'in-progress');
+    await new Promise((r) => setTimeout(r, 3600));
+    expect(dials()).toBe(1);
+    expect((await lc(id)).customerCallSid).toMatch(/^CA/);
+    expect((await lc(id)).status).toBe('ringing');
+    // A late notice afterwards doesn't dial a second time.
+    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-join', CallSid: agentSid });
+    expect(dials()).toBe(1);
+    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-leave', CallSid: agentSid });
+    await db.update(leads).set({ lockedById: null }).where(eq(leads.id, lead.id));
+  });
+
+  it('does not dial while the agent leg is still connecting', async () => {
+    const { id, lead, agentSid } = await startCall();
+    await new Promise((r) => setTimeout(r, 3600));
+    expect(dials()).toBe(0);
+    expect((await lc(id)).customerCallSid).toBeNull();
+    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-join', CallSid: agentSid });
+    expect(dials()).toBe(1);
+    await hook(`conf-events?id=${id}`, { StatusCallbackEvent: 'participant-leave', CallSid: agentSid });
+    await db.update(leads).set({ lockedById: null }).where(eq(leads.id, lead.id));
+  });
+});
