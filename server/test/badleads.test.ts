@@ -50,6 +50,21 @@ describe('bad leads', () => {
     expect(l.optOut).toBe(false);
   });
 
+  it('the Power Dialer never calls a bad lead, but anyone can still call it by hand', async () => {
+    const lead = await newLead();
+    const maya = await as(MAYA);
+    expect((await maya.post(`/api/leads/${lead.id}/lock`, { auto: true })).status).toBe(200); // fine while it's a good lead
+    await db.update(leads).set({ lockedById: null }).where(eq(leads.id, lead.id));
+    for (const reason of ['bad_number', 'unreachable', 'other', 'current_customer']) {
+      await db.update(leads).set({ badReason: reason }).where(eq(leads.id, lead.id));
+      const q = await maya.get('/api/leads/queue/mine?limit=1000');
+      expect(q.body.some((x: { lead: { id: string } }) => x.lead.id === lead.id)).toBe(false);
+      expect((await maya.post(`/api/leads/${lead.id}/lock`, { auto: true })).status).toBe(409);
+      expect((await maya.post(`/api/leads/${lead.id}/lock`)).status).toBe(200);
+      await db.update(leads).set({ lockedById: null }).where(eq(leads.id, lead.id));
+    }
+  });
+
   it('recognises carrier "number not in service" failures only', () => {
     expect(isDeadNumber({ SipResponseCode: '404' })).toBe(true);
     expect(isDeadNumber({ ErrorCode: '21211' })).toBe(true);

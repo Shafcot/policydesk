@@ -64,6 +64,7 @@ export async function runMigrations() {
  */
 const EXTRA_COLUMNS: [table: string, column: string, ddl: string][] = [
   ['live_calls', 'ring_legs', 'json'],
+  ['live_calls', 'digits_at', 'datetime(3) NULL'],
   ['leads', 'locked_at', 'datetime(3) NULL'],
   ['leads', 'sms_consent', 'tinyint(1) NULL'],
   ['appointments', 'remind_customer', 'tinyint(1) NOT NULL DEFAULT 1'],
@@ -73,6 +74,13 @@ const EXTRA_COLUMNS: [table: string, column: string, ddl: string][] = [
   ['leads', 'meta_adset_id', 'varchar(40) NULL'],
   ['leads', 'meta_ad_id', 'varchar(40) NULL'],
   ['leads', 'meta_ad_name', 'varchar(255) NULL'],
+];
+
+/** Indexes added after the last migration file (same reason as EXTRA_COLUMNS). */
+const EXTRA_INDEXES: [table: string, name: string, columns: string][] = [
+  ['calls', 'calls_twilio_sid_idx', 'twilio_sid'],
+  ['live_calls', 'live_calls_status_created_idx', 'status, created_at'],
+  ['live_calls', 'live_calls_customer_created_idx', 'customer_number, created_at'],
 ];
 
 /** Tables added after the last migration file (same reason as EXTRA_COLUMNS). */
@@ -95,6 +103,11 @@ async function ensureColumns() {
   for (const [table, column, ddl] of EXTRA_COLUMNS) {
     const [rows] = await pool.query('SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', [table, column]) as unknown as [unknown[]];
     if (!rows.length) await pool.query(`ALTER TABLE \`${table}\` ADD \`${column}\` ${ddl}`);
+  }
+  for (const [table, name, columns] of EXTRA_INDEXES) {
+    const [rows] = await pool.query('SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ? LIMIT 1', [table, name]) as unknown as [unknown[]];
+    // An index only makes things faster: if two app processes start together and both try, carry on.
+    if (!rows.length) await pool.query(`CREATE INDEX \`${name}\` ON \`${table}\` (${columns})`).catch((e) => console.warn(`index ${name} not created:`, e?.message));
   }
   // Call results added after the first migration (enum values).
   const [res] = await pool.query("SELECT column_type AS t FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'calls' AND column_name = 'result'") as unknown as [{ t: string }[]];

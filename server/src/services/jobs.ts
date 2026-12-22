@@ -1,9 +1,9 @@
 import { loadIntegrationSettings } from '../integrations/store.js';
 // Background worker: advances automation runs, sends appointment reminders and scheduled broadcasts,
 // and runs daily jobs (auto-moves, renewals, birthdays, holidays) once per agency per local day.
-import { and, eq, gt, isNull, lte, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { db, pool } from '../db/client.js';
-import { agencies, appointments, campaigns, customers, jobRuns, leads, policies, users } from '../db/schema.js';
+import { agencies, appointments, callRecordings, calls, campaigns, customers, jobRuns, leads, liveCalls, policies, users } from '../db/schema.js';
 import { fire, processDueRuns } from './automation.js';
 import { isBusinessTime, localAt, localParts } from './hours.js';
 import { fill, queueMessage, varsFor, contactFor } from './messaging.js';
@@ -21,6 +21,7 @@ import { metaAdsHousekeeping } from '../integrations/metaAds.js';
 import { facebookHousekeeping } from '../integrations/facebookCatchup.js';
 import { endPhantomCalls, releaseStaleLocks, startDialWatch } from '../integrations/callflow.js';
 import { cfg, enabled } from '../integrations/settings.js';
+import { last10 } from '../integrations/phone.js';
 import { lastDriveBackup, runDriveBackup } from '../integrations/gdrive.js';
 import { receiveReply } from './inbound.js';
 
@@ -108,6 +109,7 @@ export async function reminders() {
   }
 }
 
+let numbersMatchedAt = 0;
 export async function tick() {
   // MySQL named lock: held by this connection until released, so the same connection releases it.
   const conn = await pool.getConnection();
@@ -126,7 +128,10 @@ export async function tick() {
     await db.execute(sql`update users set status = 'available' where status = 'oncall' and not exists (select 1 from live_calls lc where lc.agent_id = users.id and lc.status in ('ringing', 'active')) and exists (select 1 from live_calls lc where lc.agent_id = users.id and lc.end_reason = 'stale' and lc.ended_at > now() - interval 5 minute)`);
     await releaseStaleLocks().catch((e) => console.error('releasing call locks failed', e));
     await reminders();
-    await adoptUnloggedRecordings().catch((e) => console.error('adopting unlogged recordings failed', e));
+    // Matching unknown numbers reads every lead, so it runs every 5 minutes rather than on every tick.
+    const matchNumbers = Date.now() - numbersMatchedAt > 5 * 60_000;
+    if (matchNumbers) numbersMatchedAt = Date.now();
+    await adoptUnloggedRecordings({ matchNumbers }).catch((e) => console.error('adopting unlogged recordings failed', e));
     await transcribeBacklog().catch((e) => console.error('transcription catch-up failed', e));
     await metaAdsHousekeeping().catch((e) => console.error('Meta ads sync failed', e));
     await facebookHousekeeping().catch((e) => console.error('Facebook catch-up failed', e));
@@ -172,26 +177,33 @@ export async function tick() {
  * agent closed the call without picking a result) are added to the lead as "Recorded call", so the recording
  * and transcript show on the lead. Waits 15 minutes after the call so a normal log can attach first.
  */
-export async function adoptUnloggedRecordings() {
-  await db.execute(sql`
-    insert into calls (id, lead_id, user_id, started_at, duration_sec, result, recording_url, twilio_sid)
-    select uuid(), x.lead_id, x.agent_id, x.created_at, x.duration_sec, 'recorded', x.url, x.call_sid from (
-      select lc.agent_id, lc.created_at, cr.duration_sec, cr.url, cr.call_sid,
-        coalesce(lc.lead_id, (select l.id from leads l where l.agency_id = lc.agency_id and l.phone is not null
-          and right(regexp_replace(l.phone, '[^0-9]', ''), 10) = right(regexp_replace(lc.customer_number, '[^0-9]', ''), 10)
-          order by l.created_at desc limit 1)) as lead_id
-      from live_calls lc join call_recordings cr on cr.call_sid = lc.log_call_sid
-      where lc.status = 'ended' and lc.ended_at < now() - interval 15 minute and lc.created_at > now() - interval 60 day
-        and not exists (select 1 from calls c where c.twilio_sid = lc.log_call_sid)
-      having lead_id is not null
-      order by lc.created_at desc limit 50
-    ) x`);
+export async function adoptUnloggedRecordings(opts: { matchNumbers?: boolean } = {}) {
+  type Row = { leadId: string; userId: string | null; startedAt: Date; durationSec: number; recordingUrl: string; twilioSid: string };
+  // Plain reads first, then small inserts. (One big INSERT … SELECT here used to lock the leads and calls it read, which held up dialing.)
+  const unlogged = and(eq(liveCalls.status, 'ended'), sql`${liveCalls.endedAt} < now() - interval 15 minute`, sql`${liveCalls.createdAt} > now() - interval 60 day`,
+    sql`not exists (select 1 from calls c where c.twilio_sid = ${liveCalls.logCallSid})`);
+  const cols = { agencyId: liveCalls.agencyId, number: liveCalls.customerNumber, leadId: liveCalls.leadId, userId: liveCalls.agentId, startedAt: liveCalls.createdAt, durationSec: callRecordings.durationSec, recordingUrl: callRecordings.url, twilioSid: callRecordings.callSid };
+  const found: Row[] = (await db.select(cols).from(liveCalls).innerJoin(callRecordings, eq(callRecordings.callSid, liveCalls.logCallSid))
+    .where(and(unlogged, sql`${liveCalls.leadId} is not null`)).orderBy(sql`${liveCalls.createdAt} desc`).limit(50)).map((r) => ({ ...r, leadId: r.leadId! }));
+  // Calls to numbers that weren't a lead at the time: one pass over the leads for all of them together.
+  if (opts.matchNumbers !== false) {
+    const loose = await db.select(cols).from(liveCalls).innerJoin(callRecordings, eq(callRecordings.callSid, liveCalls.logCallSid))
+      .where(and(unlogged, isNull(liveCalls.leadId))).orderBy(sql`${liveCalls.createdAt} desc`).limit(2000);
+    const digits = [...new Set(loose.map((r) => last10(r.number)).filter((d) => d.length === 10))];
+    if (digits.length) {
+      const d10 = sql<string>`right(regexp_replace(${leads.phone}, '[^0-9]', ''), 10)`;
+      const hits = await db.select({ id: leads.id, agencyId: leads.agencyId, d: d10 }).from(leads).where(inArray(d10, digits)).orderBy(sql`${leads.createdAt} desc`);
+      const byNumber = new Map<string, string>();
+      for (const h of hits) if (!byNumber.has(`${h.agencyId}:${h.d}`)) byNumber.set(`${h.agencyId}:${h.d}`, h.id); // newest lead wins
+      for (const r of loose) { const leadId = byNumber.get(`${r.agencyId}:${last10(r.number)}`); if (leadId && found.length < 100) found.push({ ...r, leadId }); }
+    }
+  }
+  for (const r of found) await db.insert(calls).values({ leadId: r.leadId, userId: r.userId, startedAt: r.startedAt, durationSec: r.durationSec, result: 'recorded', recordingUrl: r.recordingUrl, twilioSid: r.twilioSid });
 }
 
 async function transcribeBacklog() {
   const { enabled } = await import('../integrations/settings.js');
   if (!enabled.ai()) return;
-  const { calls } = await import('../db/schema.js');
   const { transcribeCall } = await import('../integrations/delivery.js');
   const rows = await db.select({ id: calls.id }).from(calls)
     .where(and(sql`${calls.recordingUrl} is not null`, gt(calls.startedAt, new Date(Date.now() - 60 * 864e5)),

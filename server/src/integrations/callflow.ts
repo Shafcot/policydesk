@@ -54,7 +54,11 @@ const patchLive = async (id: string, v: Partial<Live>): Promise<Live> => { await
 let verifiedCache: { at: number; set: Set<string> } | null = null;
 /** Numbers Twilio lets us show as caller ID without owning them (Twilio Console → Verified Caller IDs). */
 export async function verifiedCallerIds(fresh = false) {
-  if (!fresh && verifiedCache && Date.now() - verifiedCache.at < 10 * 60_000) return verifiedCache.set;
+  if (!fresh && verifiedCache) {
+    // Older than 10 minutes: use it now and refresh in the background, so a dial never waits on this.
+    if (Date.now() - verifiedCache.at > 10 * 60_000) { verifiedCache.at = Date.now(); void verifiedCallerIds(true).catch(() => undefined); }
+    return verifiedCache.set;
+  }
   const list = await twilioClient().outgoingCallerIds.list({ limit: 200 }).catch(() => []);
   verifiedCache = { at: Date.now(), set: new Set(list.map((x) => x.phoneNumber)) };
   return verifiedCache.set;
@@ -138,8 +142,10 @@ async function dialCustomer(id: string, why: string) {
       to: c.customerNumber, from: await callerIdFor(agent), timeout: 60, // long enough to reach the customer's voicemail
       url: hook('customer-join', c.id), statusCallback: hook('customer-status', c.id), statusCallbackEvent: ['ringing', 'answered', 'completed'],
     });
-    await patchLive(c.id, { customerCallSid: call.sid });
-    if (why !== 'agent joined') console.warn(`call ${c.id}: customer dialled by ${why} (Twilio's join notice didn't arrive in time)`);
+    const now = await patchLive(c.id, { customerCallSid: call.sid });
+    // The agent hung up while the dial was going out: don't leave the customer's phone ringing with nobody there.
+    if (now.status === 'ended') { await twilioClient().calls(call.sid).update({ status: 'completed' }).catch(() => undefined); return true; }
+    if (why !== 'call start' && why !== 'agent joined') console.warn(`call ${c.id}: customer dialled by ${why} (Twilio's join notice didn't arrive in time)`);
   } catch (e) {
     console.error('dialing customer failed', e);
     await endRoom({ ...c, customerCallSid: null }, 'failed');
@@ -147,12 +153,12 @@ async function dialCustomer(id: string, why: string) {
   return true;
 }
 
-/** Backup: the agent's leg is connected but the customer hasn't been dialled yet → dial now. */
+/** Backup: the agent's leg is connected but the customer hasn't been dialled yet → dial now. The agent's leg is gone → stop the call. */
 async function ensureCustomerDialed(id: string) {
   const c = await live(id);
-  if (!c || c.direction !== 'out' || c.status !== 'ringing' || c.customerCallSid || !c.agentCallSid) return;
+  if (!c || c.direction !== 'out' || c.status !== 'ringing' || !c.agentCallSid) return;
   const st = await twilioClient().calls(c.agentCallSid).fetch().then((x) => x.status).catch(() => null);
-  if (st === 'in-progress') await dialCustomer(c.id, 'dial watch');
+  if (st === 'in-progress') { if (!c.customerCallSid) await dialCustomer(c.id, 'dial watch'); }
   else if (st && ['completed', 'canceled', 'failed', 'busy', 'no-answer'].includes(st)) await endRoom(c, 'completed'); // the agent hung up before it rang
 }
 
@@ -191,6 +197,11 @@ async function markAnswered(c: Live) {
 export async function leadByPhone(phone: string, agencyId?: string) {
   const d = last10(phone);
   if (d.length < 10) return null;
+  // The usual ways a number is written can use the phone index; only an unusual format needs the pass over every lead below.
+  const [a, b, e] = [d.slice(0, 3), d.slice(3, 6), d.slice(6)];
+  const usual = [d, `1${d}`, `+1${d}`, `(${a}) ${b}-${e}`, `(${a})${b}-${e}`, `${a}-${b}-${e}`, `${a}.${b}.${e}`, `${a} ${b} ${e}`, `+1 (${a}) ${b}-${e}`, `+1 ${a}-${b}-${e}`, `1-${a}-${b}-${e}`, `+1-${a}-${b}-${e}`];
+  const [quick] = await db.select().from(leads).where(and(inArray(leads.phone, usual), ...(agencyId ? [eq(leads.agencyId, agencyId)] : []))).orderBy(sql`${leads.updatedAt} desc`).limit(1);
+  if (quick) return quick;
   const [l] = await db.select().from(leads).where(and(sql`right(regexp_replace(${leads.phone}, '[^0-9]', ''), 10) = ${d}`, ...(agencyId ? [eq(leads.agencyId, agencyId)] : []))).orderBy(sql`${leads.updatedAt} desc`).limit(1);
   return l ?? null;
 }
@@ -227,11 +238,15 @@ callWebhooks.post('/voice', form, requireTwilioSignature, ah(async (req, res) =>
   // The attempt shows on the lead (Last contact) as soon as it is dialled, even if no result gets logged.
   if (lead) await db.update(leads).set({ lockedById: user.id, lockedAt: new Date(), lastAttemptAt: new Date(), lastCallById: user.id }).where(eq(leads.id, lead.id));
   const [c] = await insertReturning(db, liveCalls, { agencyId: user.agencyId, direction: 'out', agentId: user.id, agentCallSid: agentSid, logCallSid: agentSid, customerNumber: to, leadId: lead?.id ?? null });
-  await setOnCall(user.id, true);
   joinRoom(vr, c.id, { label: 'agent' });
-  await push(c, 'ringing');
   xml(res, vr);
   watchNewCall(c.id);
+  // Dial right away instead of waiting for Twilio's "agent joined" notice (that notice and the watch are the backups):
+  // the agent is in the room well before a phone can ring and be answered.
+  const dial = dialCustomer(c.id, 'call start').catch((e) => console.error('dialing customer failed', e));
+  await setOnCall(user.id, true);
+  await push(c, 'ringing');
+  await dial;
 }));
 
 /** The customer answered an outbound call: optional recording notice, then into the room. */
@@ -275,6 +290,8 @@ callWebhooks.post('/conf-events', form, requireTwilioSignature, ah(async (req, r
   if (ev === 'participant-leave' && fresh.status !== 'ended') {
     const handoff = fresh.transfer && (fresh.transfer.mode === 'blind' || fresh.transfer.state === 'handoff');
     if (sid === fresh.customerCallSid) {
+      // Out of the room for a moment while keypad tones play; a real hang-up is reported by their call status.
+      if (fresh.digitsAt && Date.now() - fresh.digitsAt.getTime() < digitsMs(20) + 10_000 && await legInProgress(sid)) return res.sendStatus(204);
       if (fresh.direction === 'in' && fresh.status === 'ringing') await missed(fresh, 'abandoned'); // hung up while waiting
       else await endRoom(fresh, 'completed');
     } else if (sid === fresh.agentCallSid && !handoff) await endRoom(fresh, 'completed');
@@ -572,50 +589,26 @@ export async function cancelTransfer(c: Live) {
   await push(await patchLive(c.id, { transfer: null }), undefined, { transferEnded: true });
 }
 
+/** How long a run of key presses takes to play. */
+const digitsMs = (n: number) => n * 400 + 500;
+/** Is this phone leg still connected? When Twilio can't say, assume yes: a real hang-up is also reported by the leg's own status. */
+const legInProgress = (sid: string) => twilioClient().calls(sid).fetch().then((x: { status?: string }) => x.status === 'in-progress').catch(() => true);
+
 /**
- * Keypad presses for phone menus ("press 1 for…"). A conference doesn't pass key presses between callers, so Bliss
- * plays the tones straight into the customer's side of the call (only they hear it).
+ * Keypad presses for phone menus ("press 1 for…"). A conference doesn't pass key presses on, and tones played into it as
+ * sound are ignored by many phone systems. So the customer's leg steps out of the room, Twilio sends real key presses on
+ * it, and it comes straight back.
  */
 export async function sendCallDigits(c: Live, digits: string) {
-  if (!c.conferenceSid || !c.customerCallSid || c.status !== 'active') throw new Error('The keypad works once the call is connected');
-  await twilioClient().conferences(c.conferenceSid).participants(c.customerCallSid)
-    .update({ announceUrl: `${base()}/webhooks/twilio/dtmf-announce?d=${encodeURIComponent(digits)}`, announceMethod: 'POST' });
-}
-
-const DTMF: Record<string, [number, number]> = {
-  1: [697, 1209], 2: [697, 1336], 3: [697, 1477], 4: [770, 1209], 5: [770, 1336], 6: [770, 1477],
-  7: [852, 1209], 8: [852, 1336], 9: [852, 1477], star: [941, 1209], 0: [941, 1336], pound: [941, 1477],
-};
-const keyName = (d: string) => (d === '*' ? 'star' : d === '#' ? 'pound' : d);
-const toneCache = new Map<string, Buffer>();
-/** A touch-tone as a short WAV (8 kHz, 16-bit): 200 ms tone, then 100 ms quiet so repeated keys stay separate. */
-export function dtmfWav(key: string): Buffer | null {
-  const f = DTMF[key];
-  if (!f) return null;
-  const hit = toneCache.get(key); if (hit) return hit;
-  const rate = 8000, on = 0.2 * rate, total = 0.3 * rate;
-  const buf = Buffer.alloc(44 + total * 2);
-  buf.write('RIFF', 0); buf.writeUInt32LE(36 + total * 2, 4); buf.write('WAVE', 8); buf.write('fmt ', 12);
-  buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22); buf.writeUInt32LE(rate, 24); buf.writeUInt32LE(rate * 2, 28);
-  buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write('data', 36); buf.writeUInt32LE(total * 2, 40);
-  for (let i = 0; i < on; i++) {
-    const t = i / rate, v = 0.45 * (Math.sin(2 * Math.PI * f[0] * t) + Math.sin(2 * Math.PI * f[1] * t));
-    buf.writeInt16LE(Math.round(v * 32767 * 0.9), 44 + i * 2);
-  }
-  toneCache.set(key, buf);
-  return buf;
-}
-
-callWebhooks.post('/dtmf-announce', form, requireTwilioSignature, (req, res) => {
+  const sid = c.customerCallSid;
+  if (!sid || sid === DIALING) throw new Error('The keypad works once the call is connected');
   const vr = voiceResponse();
-  for (const d of String(req.query.d ?? '').slice(0, 20)) if (DTMF[keyName(d)]) vr.play(`${base()}/webhooks/twilio/dtmf/${keyName(d)}.wav`);
-  xml(res, vr);
-});
-callWebhooks.get('/dtmf/:key.wav', (req, res) => {
-  const wav = dtmfWav(String(req.params.key));
-  if (!wav) return res.sendStatus(404);
-  res.set('Cache-Control', 'public, max-age=31536000').type('audio/wav').send(wav);
-});
+  vr.play({ digits });
+  joinRoom(vr, c.id, { label: 'customer' });
+  await patchLive(c.id, { digitsAt: new Date() });
+  try { await twilioClient().calls(sid).update({ twiml: vr.toString() }); }
+  catch (e) { await patchLive(c.id, { digitsAt: null }); console.warn('sending keys failed', (e as Error)?.message); throw new Error('The keys couldn’t be sent. The keypad works once they have answered'); }
+}
 
 /** Puts the customer on hold (they hear music) or takes them off it. */
 export async function holdCustomer(c: Live, hold: boolean) {

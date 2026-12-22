@@ -81,7 +81,8 @@ type Ctx = {
   won: Lead | null; wonRenewal: boolean; clearWon: () => void;
   busy: boolean;
   elapsed: () => number;
-  callLead: (l: Lead) => Promise<void>;
+  /** `auto`: dialled by the Power Dialer, which skips bad leads. */
+  callLead: (l: Lead, auto?: boolean) => Promise<void>;
   /** Dial pad: returns an error message when the number can't be called. */
   callNumber: (typed: string) => Promise<string | null>;
   redial: () => void;
@@ -153,6 +154,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [auto, setAuto] = useState(false);
   const autoRef = useRef(auto); autoRef.current = auto;
   const [skipTick, setSkipTick] = useState(0);
+  /** Power dialer: the next call goes out without waiting the gap. */
+  const firstRef = useRef(true);
   const [incoming, setIncoming] = useState<Incoming | null>(null);
   const [monitor, setMonitor] = useState<Monitor | null>(null);
   const [won, setWon] = useState<Lead | null>(null);
@@ -293,7 +296,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (!a?.live) return;
     const mySid = callRef.current?.parameters?.CallSid;
     if (a.liveCallId && a.liveCallId !== p.id) return;
-    if (!a.liveCallId && p.agentCallSid && mySid && p.agentCallSid !== mySid) return;
+    // Until this call has its own id, only accept news that is certainly about it: a late "ended" from the previous call
+    // must not end this one.
+    if (!a.liveCallId && (!mySid || (p.agentCallSid && p.agentCallSid !== mySid))) return;
     if (p.handedOff) { if (a.state !== 'ended') { setActive({ ...a, liveCallId: p.id, state: 'ended', endedAt: Date.now(), handedOff: true, transfer: null }); toast('Call transferred'); } return; }
     const next: ActiveCall = { ...a, liveCallId: p.id, transfer: p.transfer !== undefined ? p.transfer ?? null : a.transfer };
     if (p.state === 'connected' && a.state !== 'connected' && a.state !== 'ended') { next.state = 'connected'; next.startedAt = p.answeredAt ? Math.min(Date.now(), +new Date(p.answeredAt)) : Date.now(); }
@@ -361,16 +366,19 @@ export function CallProvider({ children }: { children: ReactNode }) {
     catch (e) { ended(); toast(err(e), 'alert'); }
   }, [setActive, setStatus, track, trackRc, ended, toast]);
 
-  const callLead = useCallback(async (l: Lead) => {
+  const callLead = useCallback(async (l: Lead, byDialer = false) => {
     if (activeRef.current && activeRef.current.state !== 'ended') { toast('Finish the current call first', 'alert'); return; }
     if (activeRef.current) { logIfUnanswered(activeRef.current); setActive(null); callRef.current = null; } // a finished call still on screen gives way to the new one
     recentRef.current.set(l.id, Date.now());
     try {
       setBusy(true);
-      await api(`/leads/${l.id}/lock`, { method: 'POST' });
+      await api(`/leads/${l.id}/lock`, { method: 'POST', json: { auto: byDialer } });
       setNote('');
       await startLive({ lead: l, number: l.phone, direction: 'out' }, { leadId: l.id });
-    } catch (e) { toast(err(e), 'alert'); }
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'bad_lead') firstRef.current = true; // go straight on to the next lead
+      else toast(err(e), 'alert');
+    }
     finally { setBusy(false); }
   }, [startLive, toast]);
 
@@ -441,22 +449,37 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (rcCall.current) { if (muted) rcCall.current.unmute(); else rcCall.current.mute(); }
     setMuted(!muted);
   }, [muted]);
-  // Keypad during a call. Twilio calls run in a conference, which doesn't pass key presses on, so Bliss sends them to
-  // the server and Twilio plays the tones into the customer's side. Presses close together go out as one batch.
+  // Keypad during a call. Twilio calls run in a conference, which doesn't pass key presses on, so the server has Twilio
+  // send them on the customer's side. Presses close together go out as one batch, and a batch waits until the one before
+  // it has finished playing (sending over the top of it would cut it off).
   const digitQueue = useRef(''); const digitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const digitsFreeAt = useRef(0); const digitsSending = useRef(false);
+  const flushDigits = useCallback(async () => {
+    digitTimer.current = null;
+    if (!digitQueue.current || digitsSending.current) return;
+    const wait = digitsFreeAt.current - Date.now();
+    if (wait > 0) { digitTimer.current = setTimeout(() => void flushDigits(), wait); return; }
+    const digits = digitQueue.current.slice(0, 20); digitQueue.current = digitQueue.current.slice(20);
+    digitsSending.current = true;
+    try {
+      const a = activeRef.current;
+      if (!a?.live || a.state === 'ended') { digitQueue.current = ''; return; }
+      const sid = callRef.current?.parameters?.CallSid;
+      const id = a.liveCallId ?? (sid ? (await api<{ id: string } | null>(`/calls/live/state?sid=${encodeURIComponent(sid)}`))?.id : null);
+      if (!id) throw new Error('The keypad works once the call is connected');
+      await api(`/calls/live/${id}/digits`, { method: 'POST', json: { digits } });
+      digitsFreeAt.current = Date.now() + digits.length * 400 + 500;
+    } catch (e) { toast(e instanceof Error ? e.message : 'Could not send the keys', 'alert'); }
+    finally { digitsSending.current = false; if (digitQueue.current) void flushDigits(); }
+  }, [toast]);
   const sendDigits = useCallback((d: string) => {
     if (!/^[0-9*#]$/.test(d)) return;
     keyBeep(d);
     if (rcCall.current) { rcCall.current.sendDtmf(d); return; }
-    const id = activeRef.current?.liveCallId;
-    if (!id) { callRef.current?.sendDigits(d); return; }
     digitQueue.current += d;
     if (digitTimer.current) clearTimeout(digitTimer.current);
-    digitTimer.current = setTimeout(() => {
-      const digits = digitQueue.current; digitQueue.current = '';
-      api(`/calls/live/${id}/digits`, { method: 'POST', json: { digits } }).catch((e) => toast(e instanceof Error ? e.message : 'Could not send the keys', 'alert'));
-    }, 350);
-  }, [toast]);
+    digitTimer.current = setTimeout(() => void flushDigits(), 350);
+  }, [flushDigits]);
 
   // Typing 0-9, * or # on the keyboard during a call presses that key (not while typing in a box).
   const keyCallLive = !!active && active.live && active.state !== 'ended';
@@ -607,7 +630,6 @@ export function CallProvider({ children }: { children: ReactNode }) {
   // Waits the agency's set gap (default 20 s) between calls, with a visible countdown the agent can skip.
   const pub = usePublicSettings();
   const [nextIn, setNextIn] = useState<number | null>(null);
-  const firstRef = useRef(true);
   // When the next call is due. Set once per gap, so a queue refresh mid-countdown doesn't restart the 20 s.
   const dueRef = useRef<number | null>(null);
   useEffect(() => { if (!auto) { setNextIn(null); firstRef.current = true; dueRef.current = null; } }, [auto]);
@@ -619,7 +641,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     // The first call after switching the power dialer on goes straight away; later ones wait the set gap.
     if (dueRef.current == null) dueRef.current = Date.now() + (firstRef.current ? 0 : Math.max(0, Math.round(pub.data?.dialerDelaySec ?? 20)) * 1000);
     firstRef.current = false;
-    const go = () => { setNextIn(null); dueRef.current = null; if (autoRef.current && !activeRef.current) void callLead((queueRef.current[0] ?? next).lead); };
+    const go = () => { setNextIn(null); dueRef.current = null; if (autoRef.current && !activeRef.current) void callLead((queueRef.current[0] ?? next).lead, true); };
     const secsLeft = () => Math.ceil(((dueRef.current ?? 0) - Date.now()) / 1000);
     if (secsLeft() <= 0) { const t = setTimeout(go, 600); return () => clearTimeout(t); }
     setNextIn(secsLeft());
