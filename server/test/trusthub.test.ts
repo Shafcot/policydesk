@@ -11,9 +11,9 @@ const fake = {
   trusthub: { v1: {
     customerProfiles: Object.assign((sid: string) => ({ customerProfilesChannelEndpointAssignment: list(() => [{ channelEndpointSid: 'PN1' }]) }), { list: async () => [{ sid: 'BU1', status: 'twilio-approved', friendlyName: 'Kriener Agency', email: 'owner@example.com' }] }),
     policies: { list: async () => [{ sid: 'RN7a97559effdf62d00f4298208492a5ea', friendlyName: 'SHAKEN/STIR' }, { sid: 'RNf3db3cd1fe25fcfd3c3ded065c8fea53', friendlyName: 'CNAM Trust Product' }] },
-    endUsers: { create: async (v: Record<string, unknown>) => { ops.push(`enduser ${JSON.stringify(v)}`); return { sid: 'IT1' }; } },
+    endUsers: Object.assign((_s: string) => ({ update: async () => ({}) }), { create: async (v: Record<string, unknown>) => { ops.push(`enduser ${JSON.stringify(v)}`); return { sid: 'IT1' }; } }),
     trustProducts: Object.assign((sid: string) => ({
-      trustProductsEntityAssignments: list(() => []),
+      trustProductsEntityAssignments: Object.assign((_s: string) => ({ remove: async () => true }), list(() => [])),
       trustProductsChannelEndpointAssignment: list(() => []),
       trustProductsEvaluations: { create: async () => ({ status: evalStatus, results: [] }) },
       update: async (v: { status: string }) => { ops.push(`submit ${sid}`); return { status: v.status }; },
