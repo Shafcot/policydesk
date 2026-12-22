@@ -10,6 +10,7 @@ import { requireAdmin, type AuthedRequest } from '../middleware/auth.js';
 import { cfg, enabled } from '../integrations/settings.js';
 import { GhlError, importGhlNumbers, matchUser } from '../integrations/ghl.js';
 import { toE164 } from '../integrations/phone.js';
+import { registerTrust, trustOverview } from '../integrations/trusthub.js';
 import { twilioClient } from '../integrations/twilio.js';
 import { verifiedCallerIds } from '../integrations/callflow.js';
 import { insertReturning, updateReturning, rowsOf } from '../db/helpers.js';
@@ -285,6 +286,26 @@ numbersRouter.get('/admin/numbers/health', requireAdmin, ah<AuthedRequest>(async
     } catch { routing = null; }
   }
   res.json({ numbers, trust, routing });
+}));
+
+/** Trust Hub: what's registered, read-only. */
+numbersRouter.get('/admin/trust', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+  if (!twilioRest()) throw badRequest('Twilio is not connected');
+  const sids = (await db.select({ sid: phoneNumbers.twilioSid }).from(phoneNumbers).where(eq(phoneNumbers.agencyId, req.user.agencyId))).map((r) => r.sid).filter((x): x is string => !!x);
+  const mine = new Set((await twilioClient().incomingPhoneNumbers.list({ limit: 500 })).map((p) => p.sid));
+  res.json(await trustOverview(sids.filter((s) => mine.has(s))));
+}));
+
+/** Trust Hub: prepare (and with submit=true, send for review) SHAKEN/STIR or CNAM for the agency's Twilio numbers. */
+numbersRouter.post('/admin/trust/:kind', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+  if (!twilioRest()) throw badRequest('Twilio is not connected');
+  const kind = z.enum(['shaken', 'cnam']).parse(req.params.kind);
+  const body = z.object({ submit: z.boolean().default(false), displayName: z.string().max(15).optional() }).parse(req.body ?? {});
+  const sids = (await db.select({ sid: phoneNumbers.twilioSid }).from(phoneNumbers).where(eq(phoneNumbers.agencyId, req.user.agencyId))).map((r) => r.sid).filter((x): x is string => !!x);
+  const mine = new Set((await twilioClient().incomingPhoneNumbers.list({ limit: 500 })).map((p) => p.sid));
+  try {
+    res.json(await registerTrust(kind, sids.filter((s) => mine.has(s)), body));
+  } catch (e) { throw badRequest(e instanceof Error ? e.message : String(e)); }
 }));
 
 /** Points one number's incoming calls at Bliss (phone menu / agent line). Texts are left as they are. */
