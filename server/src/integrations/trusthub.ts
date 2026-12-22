@@ -92,9 +92,17 @@ export async function registerTrust(kind: TrustKind, numberSids: string[], o: { 
   if (kind === 'cnam') {
     const name = (o.displayName ?? '').trim();
     if (!name || name.length > 15) throw new Error('The caller name must be 1–15 characters');
-    const eu = await c.trusthub.v1.endUsers.create({ friendlyName: `Caller name ${name}`, type: 'cnam_information', attributes: { cnam_display_name: name } });
-    await tp.trustProductsEntityAssignments.create({ objectSid: eu.sid });
-    steps.push(`attached caller name "${name}"`);
+    // One caller-name entry per registration: update the one already attached, drop any extras.
+    const ends = (await tp.trustProductsEntityAssignments.list({ limit: 50 })).filter((a) => a.objectSid.startsWith('IT'));
+    if (ends.length) {
+      await c.trusthub.v1.endUsers(ends[0].objectSid).update({ attributes: { cnam_display_name: name } });
+      for (const extra of ends.slice(1)) await tp.trustProductsEntityAssignments(extra.sid).remove().catch(() => undefined);
+      steps.push(`caller name set to "${name}"`);
+    } else {
+      const eu = await c.trusthub.v1.endUsers.create({ friendlyName: `Caller name ${name}`, type: 'cnam_information', attributes: { cnam_display_name: name } });
+      await tp.trustProductsEntityAssignments.create({ objectSid: eu.sid });
+      steps.push(`attached caller name "${name}"`);
+    }
   }
 
   const onProduct = new Set((await tp.trustProductsChannelEndpointAssignment.list({ limit: 500 })).map((a) => a.channelEndpointSid));
