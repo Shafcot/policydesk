@@ -1,10 +1,10 @@
 // Phone numbers: the agency's pool of numbers (added by hand, imported from Twilio, or bought through Twilio),
 // each assignable to one user as their caller ID and inbound line. Plus the dial pad's number lookup.
 import { Router } from 'express';
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { phoneNumbers, users } from '../db/schema.js';
+import { liveCalls, phoneNumbers, users } from '../db/schema.js';
 import { ah, badRequest, notFound } from '../lib/http.js';
 import { requireAdmin, type AuthedRequest } from '../middleware/auth.js';
 import { cfg, enabled } from '../integrations/settings.js';
@@ -315,6 +315,24 @@ numbersRouter.post('/admin/numbers/elsewhere/move', requireAdmin, ah<AuthedReque
   const moved = await c.api.v2010.accounts(b.accountSid).incomingPhoneNumbers(b.sid).update({ accountSid: main });
   await db.update(phoneNumbers).set({ twilioSid: moved.sid }).where(and(eq(phoneNumbers.agencyId, req.user.agencyId), eq(phoneNumbers.number, moved.phoneNumber)));
   res.json({ ok: true, number: moved.phoneNumber, sid: moved.sid });
+}));
+
+/** Read-only call diagnosis: Twilio's own record of each leg of recent outbound calls (who hung up, SIP codes, timings). */
+numbersRouter.get('/admin/calls/diagnose', requireAdmin, ah<AuthedRequest>(async (req, res) => {
+  if (!twilioRest()) throw badRequest('Twilio is not connected');
+  const f = z.object({ ids: z.string().max(4000) }).parse(req.query);
+  const ids = f.ids.split(',').filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 40);
+  const c = twilioClient();
+  const rows = ids.length ? await db.select().from(liveCalls).where(and(eq(liveCalls.agencyId, req.user.agencyId), inArray(liveCalls.id, ids))) : [];
+  const leg = async (sid: string | null) => {
+    if (!sid || !/^CA/.test(sid)) return null;
+    const call = await c.calls(sid).fetch().then((x) => ({ status: x.status, start: x.startTime, end: x.endTime, duration: x.duration, answeredBy: x.answeredBy, from: x.from, to: x.to })).catch((e) => ({ error: String(e?.message ?? e) }));
+    const sum = await c.insights.v1.calls(sid).summary().fetch().then((x) => ({ callState: x.callState, disconnectedBy: x.properties?.disconnected_by, lastSip: x.properties?.last_sip_response_num, pdd: x.properties?.pdd_ms, queueTime: x.properties?.queue_time, answeredBy: x.answeredBy, tags: x.tags, sdk: x.sdkEdge ? { warnings: x.sdkEdge?.metrics?.inbound?.tags ?? null, disconnect: x.sdkEdge?.properties?.disconnected_by ?? null } : null, carrier: x.carrierEdge?.properties ?? null })).catch((e) => ({ error: String(e?.message ?? e).slice(0, 120) }));
+    return { call, sum };
+  };
+  const out = [];
+  for (const r of rows) out.push({ id: r.id, createdAt: r.createdAt, answeredAt: r.answeredAt, endedAt: r.endedAt, endReason: r.endReason, agent: await leg(r.agentCallSid), customer: await leg(r.customerCallSid) });
+  res.json(out);
 }));
 
 /** Trust Hub: what's registered, read-only. */
