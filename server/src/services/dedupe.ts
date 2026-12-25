@@ -6,7 +6,7 @@ import { db } from '../db/client.js';
 import { leads, type Lead } from '../db/schema.js';
 import { last10 } from '../integrations/phone.js';
 
-/** The agency's existing lead for this phone (last 10 digits) or, failing that, this email. */
+/** The agency's existing lead for this phone (last 10 digits); with no phone, for this email. */
 export async function findExistingLead(agencyId: string, phone?: string | null, email?: string | null): Promise<Lead | null> {
   const d = last10(phone);
   if (d.length === 10) {
@@ -16,6 +16,8 @@ export async function findExistingLead(agencyId: string, phone?: string | null, 
     if (quick) return quick;
     const [slow] = await db.select().from(leads).where(and(eq(leads.agencyId, agencyId), sql`${leads.phone} like ${`%${e}`}`, sql`right(regexp_replace(${leads.phone}, '[^0-9]', ''), 10) = ${d}`)).orderBy(leads.createdAt).limit(1);
     if (slow) return slow;
+    // A phone number decides: families and placeholder emails share an email but not a phone.
+    return null;
   }
   const em = (email ?? '').trim().toLowerCase();
   if (em) {
@@ -30,7 +32,7 @@ export async function findExistingLead(agencyId: string, phone?: string | null, 
  * (works across every app process). Returns the existing lead instead when there is one.
  */
 export async function createOnce<T extends Lead>(agencyId: string, phone: string | null | undefined, email: string | null | undefined, create: () => Promise<T>): Promise<{ lead: Lead; created: boolean }> {
-  const keys = [last10(phone).length === 10 ? `p${last10(phone)}` : null, (email ?? '').trim() ? `e${(email ?? '').trim().toLowerCase()}` : null].filter((k): k is string => !!k);
+  const keys = [last10(phone).length === 10 ? `p${last10(phone)}` : (email ?? '').trim() ? `e${(email ?? '').trim().toLowerCase()}` : null].filter((k): k is string => !!k);
   if (!keys.length) return { lead: await create(), created: true };
   // MariaDB named locks belong to one connection: hold them inside a transaction so they stay on it.
   return db.transaction(async (tx) => {
