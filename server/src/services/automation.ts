@@ -2,7 +2,7 @@
 // A run waits by setting nextRunAt; stop conditions (reply, booking, won/lost, opt-out) end it early.
 import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { automationRuns, automations, leads, messages, tasks, templates, users, type Automation, type AutomationRun } from '../db/schema.js';
+import { automationRuns, automations, customers, leads, messages, policies, tasks, templates, users, type Automation, type AutomationRun } from '../db/schema.js';
 import { STAGE_LABELS, UNIT_MS, type CallResult, type ConditionKind, type Stage, type Step, type Trigger } from '../domain.js';
 import { nextBusinessTime, isBusinessTime } from './hours.js';
 import { contactFor, fill, queueMessage, varsFor, type Recipient } from './messaging.js';
@@ -31,7 +31,15 @@ export async function fire(x: Exec, trigger: Trigger, ctx: TriggerContext) {
   const started: string[] = [];
   // Bad leads (bad number, unreachable, DNS, DNC) never start a flow.
   if (list.length && ctx.leadId && (await x.query.leads.findFirst({ where: eq(leads.id, ctx.leadId), columns: { badReason: true } }))?.badReason) return started;
+  // Whose contact this is: an agent's own automation only runs for their assigned leads and customers.
+  const ownerOf = async () => {
+    if (ctx.leadId) return (await x.query.leads.findFirst({ where: eq(leads.id, ctx.leadId), columns: { agentId: true } }))?.agentId ?? null;
+    const cid = ctx.customerId ?? (ctx.policyId ? (await x.query.policies.findFirst({ where: eq(policies.id, ctx.policyId), columns: { customerId: true } }))?.customerId : null);
+    return cid ? (await x.query.customers.findFirst({ where: eq(customers.id, cid), columns: { agentId: true } }))?.agentId ?? null : null;
+  };
+  let contactAgent: string | null | undefined;
   for (const a of list) {
+    if (a.ownerId) { if (contactAgent === undefined) contactAgent = await ownerOf(); if (contactAgent !== a.ownerId) continue; }
     const cfg = a.triggerConfig;
     if (trigger === 'stage_change' && cfg.stages?.length && (!ctx.stage || !cfg.stages.includes(ctx.stage))) continue;
     if (trigger === 'call_result' && cfg.results?.length && (!ctx.result || !cfg.results.includes(ctx.result))) continue;
@@ -170,6 +178,15 @@ export async function advanceRun(runId: string) {
       stamp('Stopped: the automation was switched off');
       await tx.update(automationRuns).set({ status: 'stopped', stopReason: 'Automation switched off', log: log.slice(-50), updatedAt: new Date() }).where(eq(automationRuns.id, run.id));
       return;
+    }
+    // An agent's automation stops when the lead is no longer theirs.
+    if (a.ownerId && run.leadId) {
+      const owner = (await tx.query.leads.findFirst({ where: eq(leads.id, run.leadId), columns: { agentId: true } }))?.agentId;
+      if (owner !== a.ownerId) {
+        stamp('Stopped: the lead was reassigned to another agent');
+        await tx.update(automationRuns).set({ status: 'stopped', stopReason: 'Lead reassigned', log: log.slice(-50), updatedAt: new Date() }).where(eq(automationRuns.id, run.id));
+        return;
+      }
     }
     const st = await getSettings(a.agencyId, tx);
     let i = run.stepIndex;

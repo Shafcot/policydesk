@@ -15,7 +15,7 @@ function twilioPost(path: string, params: Record<string, string>, sign = true) {
 }
 
 async function newLead(phone = freshPhone()) {
-  const r = await (await as(ADMIN)).post('/api/leads', { firstName: 'Reply', lastName: 'Tester', phone, email: 'reply@example.com', line: 'Auto', source: 'Referral' });
+  const r = await (await as(ADMIN)).post('/api/leads', { firstName: 'Reply', lastName: 'Tester', phone, email: `reply${Date.now()}${Math.round(Math.random() * 1e6)}@example.com`, line: 'Auto', source: 'Referral' });
   return r.body as { id: string; phone: string };
 }
 

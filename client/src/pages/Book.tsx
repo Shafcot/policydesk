@@ -4,9 +4,9 @@ import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, qs } from '../lib/api';
 import { useMe } from '../lib/auth';
-import { LINES, type Policy } from '../lib/domain';
+import { type Policy } from '../lib/domain';
 import { daysUntil, fdate, fdateY, kmoney, money, pct } from '../lib/format';
-import { useLookups, useTeam } from '../lib/hooks';
+import { useLookups, useTeam, useLines } from '../lib/hooks';
 import { useOpenLead } from '../lib/leadLink';
 import { useToast } from '../lib/toast';
 import { Icon } from '../components/Icon';
@@ -100,6 +100,7 @@ export function Customers() {
 }
 
 function CustomerModal({ id, onClose }: { id: string; onClose: () => void }) {
+  const lines = useLines();
   const qc = useQueryClient();
   const toast = useToast();
   const openLead = useOpenLead();
@@ -131,7 +132,7 @@ function CustomerModal({ id, onClose }: { id: string; onClose: () => void }) {
       {editing ? (
         <div className="form-grid">
           <div className="field"><label htmlFor="ep-carrier">Carrier</label><select id="ep-carrier" className="input" value={e.carrier} onChange={(x) => setE({ ...e, carrier: x.target.value })}>{[...new Set([e.carrier, ...(lookups.data?.carriers ?? [])])].filter(Boolean).map((x) => <option key={x}>{x}</option>)}</select></div>
-          <div className="field"><label htmlFor="ep-line">Line</label><select id="ep-line" className="input" value={e.line} onChange={(x) => setE({ ...e, line: x.target.value })}>{LINES.map((x) => <option key={x}>{x}</option>)}</select></div>
+          <div className="field"><label htmlFor="ep-line">Line</label><select id="ep-line" className="input" value={e.line} onChange={(x) => setE({ ...e, line: x.target.value })}>{lines.map((x) => <option key={x}>{x}</option>)}</select></div>
           <div className="field"><label htmlFor="ep-prem">Annual premium ($)</label><input id="ep-prem" className="input num" type="number" value={e.premium} onChange={(x) => setE({ ...e, premium: x.target.value })} /></div>
           <div className="field"><label htmlFor="ep-no">Policy number</label><input id="ep-no" className="input mono" value={e.policyNumber} onChange={(x) => setE({ ...e, policyNumber: x.target.value })} /></div>
           <div className="field"><label htmlFor="ep-eff">Effective date</label><input id="ep-eff" className="input" type="date" value={e.effectiveDate} onChange={(x) => setE({ ...e, effectiveDate: x.target.value })} /></div>
@@ -141,7 +142,7 @@ function CustomerModal({ id, onClose }: { id: string; onClose: () => void }) {
       ) : adding ? (
         <div className="form-grid">
           <div className="field"><label htmlFor="ap-carrier">Carrier</label><select id="ap-carrier" className="input" value={f.carrier} onChange={(e) => setF({ ...f, carrier: e.target.value })}>{(lookups.data?.carriers ?? []).map((x) => <option key={x}>{x}</option>)}</select></div>
-          <div className="field"><label htmlFor="ap-line">Line</label><select id="ap-line" className="input" value={f.line} onChange={(e) => setF({ ...f, line: e.target.value })}>{LINES.map((x) => <option key={x}>{x}</option>)}</select></div>
+          <div className="field"><label htmlFor="ap-line">Line</label><select id="ap-line" className="input" value={f.line} onChange={(e) => setF({ ...f, line: e.target.value })}>{lines.map((x) => <option key={x}>{x}</option>)}</select></div>
           <div className="field"><label htmlFor="ap-prem">Annual premium ($)</label><input id="ap-prem" className="input num" type="number" value={f.premium} onChange={(e) => setF({ ...f, premium: e.target.value })} /></div>
           <div className="field"><label htmlFor="ap-no">Policy number</label><input id="ap-no" className="input mono" value={f.policyNumber} onChange={(e) => setF({ ...f, policyNumber: e.target.value })} /></div>
           <div className="field"><label htmlFor="ap-eff">Effective date</label><input id="ap-eff" className="input" type="date" value={f.effectiveDate} onChange={(e) => setF({ ...f, effectiveDate: e.target.value })} /></div>
@@ -159,6 +160,7 @@ function CustomerModal({ id, onClose }: { id: string; onClose: () => void }) {
 
 /** Edit one policy (carrier, line, premium, number, dates, status). Used on the policy lists and the lead page. */
 export function EditPolicyModal({ policy: p, onClose }: { policy: Policy & { status?: string }; onClose: () => void }) {
+  const lines = useLines();
   const qc = useQueryClient();
   const toast = useToast();
   const lookups = useLookups();
@@ -172,7 +174,7 @@ export function EditPolicyModal({ policy: p, onClose }: { policy: Policy & { sta
     <Modal title={`Edit policy ${p.policyNumber}`} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!Number(e.premium) || !e.policyNumber.trim() || save.isPending} onClick={() => save.mutate()}>Save changes</button></>}>
       <div className="form-grid">
         <div className="field"><label htmlFor="xp-carrier">Carrier</label><select id="xp-carrier" className="input" value={e.carrier} onChange={(x) => setE({ ...e, carrier: x.target.value })}>{[...new Set([e.carrier, ...(lookups.data?.carriers ?? [])])].filter(Boolean).map((x) => <option key={x}>{x}</option>)}</select></div>
-        <div className="field"><label htmlFor="xp-line">Line</label><select id="xp-line" className="input" value={e.line} onChange={(x) => setE({ ...e, line: x.target.value })}>{[...new Set([e.line, ...LINES])].map((x) => <option key={x}>{x}</option>)}</select></div>
+        <div className="field"><label htmlFor="xp-line">Line</label><select id="xp-line" className="input" value={e.line} onChange={(x) => setE({ ...e, line: x.target.value })}>{[...new Set([e.line, ...lines])].map((x) => <option key={x}>{x}</option>)}</select></div>
         <div className="field"><label htmlFor="xp-prem">Annual premium ($)</label><input id="xp-prem" className="input num" type="number" value={e.premium} onChange={(x) => setE({ ...e, premium: x.target.value })} /></div>
         <div className="field"><label htmlFor="xp-no">Policy number</label><input id="xp-no" className="input mono" value={e.policyNumber} onChange={(x) => setE({ ...e, policyNumber: x.target.value })} /></div>
         <div className="field"><label htmlFor="xp-eff">Effective date</label><input id="xp-eff" className="input" type="date" value={e.effectiveDate} onChange={(x) => setE({ ...e, effectiveDate: x.target.value })} /></div>

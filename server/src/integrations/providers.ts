@@ -19,19 +19,19 @@ function sg() {
  * Sends one email, through the hosting server when that's chosen, otherwise SendGrid.
  * `fromName` shows who sent it (the agent); `replyTo` can list several addresses (the agent's inbox and the Bliss reply address).
  */
-export async function sendEmail(e: { to: string; subject: string; text: string; replyTo?: string | string[]; fromName?: string }) {
+export async function sendEmail(e: { to: string; subject: string; text: string; html?: string; replyTo?: string | string[]; fromName?: string }) {
   const replyTo = (Array.isArray(e.replyTo) ? e.replyTo : e.replyTo ? [e.replyTo] : []).filter(Boolean);
   const h = cfg.hostMail();
   if (h.on) {
-    const r = await sendViaHost({ from: { email: h.from, name: e.fromName || h.fromName || undefined }, to: e.to, replyTo, subject: e.subject, text: e.text }, h.sendmail);
+    const r = await sendViaHost({ from: { email: h.from, name: e.fromName || h.fromName || undefined }, to: e.to, replyTo, subject: e.subject, text: e.text, html: e.html }, h.sendmail);
     return { id: r.id, status: 250 };
   }
   const s = cfg.sendgrid();
   if (replyTo.length > 1) {
-    const [res] = await sg().send({ to: e.to, from: { email: s.from, name: e.fromName || s.fromName }, replyToList: replyTo.map((email) => ({ email })), subject: e.subject, text: e.text });
+    const [res] = await sg().send({ to: e.to, from: { email: s.from, name: e.fromName || s.fromName }, replyToList: replyTo.map((email) => ({ email })), subject: e.subject, text: e.text, ...(e.html ? { html: e.html, trackingSettings: { openTracking: { enable: false } } } : {}) });
     return { id: String(res.headers['x-message-id'] ?? ''), status: res.statusCode };
   }
-  const [res] = await sg().send({ to: e.to, from: { email: s.from, name: e.fromName || s.fromName }, replyTo: replyTo[0] || s.replyTo || undefined, subject: e.subject, text: e.text });
+  const [res] = await sg().send({ to: e.to, from: { email: s.from, name: e.fromName || s.fromName }, replyTo: replyTo[0] || s.replyTo || undefined, subject: e.subject, text: e.text, ...(e.html ? { html: e.html, trackingSettings: { openTracking: { enable: false } } } : {}) });
   return { id: String(res.headers['x-message-id'] ?? ''), status: res.statusCode };
 }
 

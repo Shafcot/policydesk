@@ -21,7 +21,7 @@ const addr = (a: MailAddress) => {
 };
 
 /** Builds a plain-text message (UTF-8, base64 body). Exported for tests. */
-export function buildMessage(m: { from: MailAddress; to: string; replyTo?: string[]; subject: string; text: string }) {
+export function buildMessage(m: { from: MailAddress; to: string; replyTo?: string[]; subject: string; text: string; html?: string }) {
   const domain = m.from.email.split('@')[1] ?? 'localhost';
   const id = `<${Date.now().toString(36)}.${randomBytes(8).toString('hex')}@${domain}>`;
   const headers = [
@@ -32,11 +32,17 @@ export function buildMessage(m: { from: MailAddress; to: string; replyTo?: strin
     `Date: ${new Date().toUTCString()}`,
     `Message-ID: ${id}`,
     'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset=UTF-8',
-    'Content-Transfer-Encoding: base64',
   ];
-  const body = Buffer.from(m.text.replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/.{76}/g, '$&\r\n');
-  return { id, raw: `${headers.join('\r\n')}\r\n\r\n${body}\r\n` };
+  const b64 = (t: string) => Buffer.from(t.replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/.{76}/g, '$&\r\n');
+  if (!m.html) {
+    headers.push('Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64');
+    return { id, raw: `${headers.join('\r\n')}\r\n\r\n${b64(m.text)}\r\n` };
+  }
+  // Text and HTML versions of the same message; mail apps show the HTML one.
+  const boundary = `b_${randomBytes(12).toString('hex')}`;
+  headers.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
+  const part = (type: string, t: string) => `--${boundary}\r\nContent-Type: ${type}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(t)}\r\n`;
+  return { id, raw: `${headers.join('\r\n')}\r\n\r\n${part('text/plain', m.text)}${part('text/html', m.html)}--${boundary}--\r\n` };
 }
 
 /** Hands the message to the server's mail system. Resolves once it's accepted for delivery. */

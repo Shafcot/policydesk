@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from './api';
-import type { User } from './domain';
+import { LINES, type User } from './domain';
 import { registerTeamColors } from '../components/ui';
 
-export type Lookups = { sources: { id: string; name: string; costPerLead: number; isVendor: boolean; hidden?: boolean; webhookKey: string | null }[]; carriers: string[]; lines: string[] };
+export type Lookups = { sources: { id: string; name: string; costPerLead: number; isVendor: boolean; hidden?: boolean; webhookKey: string | null }[]; carriers: string[]; lines: string[]; customLines?: { name: string; type: 'personal' | 'commercial' }[] };
 export const useLookups = () => useQuery({ queryKey: ['lookups'], queryFn: () => api<Lookups>('/meta/lookups'), staleTime: 30_000 });
+/** Every line the agency sells: built-in plus the ones added in Settings. */
+export const useLines = (): string[] => { const l = useLookups(); return l.data?.lines ?? LINES; };
 export const useTeam = () => useQuery({
   queryKey: ['users'],
   queryFn: async () => { const list = await api<User[]>('/users'); registerTeamColors(list.filter((u) => u.onReports !== false).map((u) => u.id)); return list; },

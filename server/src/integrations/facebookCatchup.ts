@@ -75,7 +75,7 @@ export async function facebookCatchup(agencyId: string, since: Date, graph: Grap
     const late = Date.now() - created.getTime() > LATE_MS;
     const note = metaLeadNote(l, l.formName, String(l.id)) + (late ? `\nAdded late from Facebook. Submitted ${when(created)}.` : '');
     const r = await intake(agencyId, META_SOURCE, metaLeadToLead(l, l.formName), { allowNoPhone: true, note, quiet: late ? { createdAt: created } : undefined });
-    if (r.ok && 'id' in r && r.id) {
+    if (r.ok && !r.duplicate && r.id) {
       added++;
       await db.update(leads).set({ metaCampaignId: l.campaign_id ?? null, metaCampaignName: l.campaign_name ?? null, metaAdsetId: l.adset_id ?? null, metaAdId: l.ad_id ?? null, metaAdName: l.ad_name ?? null }).where(eq(leads.id, r.id));
     } else if (r.ok) dupes++;

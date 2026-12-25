@@ -6,7 +6,7 @@ import { agencies, callRecordings, calls, customers, leads, messages, users } fr
 import { sendEmail, summarizeCall, transcribe } from './providers.js';
 import { cfg, enabled } from './settings.js';
 import { toE164 } from './phone.js';
-import { unsubToken } from './signed.js';
+import { openToken, unsubToken } from './signed.js';
 import { fetchRecording, sendSms } from './twilio.js';
 import { lineFor, sendRcSms } from './ringcentral.js';
 import { sendGhlSms } from './ghl.js';
@@ -92,7 +92,13 @@ async function deliverOne(id: string) {
       const fromName = sender ? `${sender.name}${agency ? ` – ${agency.name}` : ''}` : undefined;
       const replyTo = [sender?.email, blissReply].filter((x): x is string => !!x && /@/.test(x));
       const unsub = `${env.CLIENT_ORIGIN}/api/public/unsubscribe/${unsubToken(kind, contactId)}`;
-      const r = await sendEmail({ to: email, subject: m.subject ?? 'A message from your agent', text: `${m.body}\n\n—\nDon't want these emails? Unsubscribe: ${unsub}`, replyTo, fromName });
+      const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      const linkify = (t: string) => esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>');
+      // Same words as the text version; the tiny image tells Bliss when it's opened (shown as ticks in the Inbox).
+      const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#111">${linkify(m.body).replace(/\r?\n/g, '<br>')}`
+        + `<p style="margin-top:24px;font-size:12px;color:#777">Don't want these emails? <a href="${unsub}">Unsubscribe</a></p></div>`
+        + `<img src="${env.CLIENT_ORIGIN}/api/public/o/${openToken(id)}.gif" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">`;
+      const r = await sendEmail({ to: email, subject: m.subject ?? 'A message from your agent', text: `${m.body}\n\n—\nDon't want these emails? Unsubscribe: ${unsub}`, html, replyTo, fromName });
       await db.update(messages).set({ status: 'sent', providerId: r.id, error: null }).where(eq(messages.id, id));
     }
   } catch (e) {

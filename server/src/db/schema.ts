@@ -183,6 +183,8 @@ export const messages = mysqlTable('messages', {
   providerId: varchar('provider_id', { length: 80 }),
   error: text('error'),
   readAt: ts('read_at'),
+  /** Email only: when the customer first opened it (the tracking image loaded). */
+  openedAt: ts('opened_at'),
   createdAt: createdAt(),
 }, (t) => ({ i0: index('messages_lead_idx').on(t.leadId) }));
 
@@ -420,6 +422,8 @@ export const automations = mysqlTable('automations', {
   stopOnBooking: boolean('stop_on_booking').notNull().default(true),
   stopOnWonLost: boolean('stop_on_won_lost').notNull().default(true),
   businessHoursOnly: boolean('business_hours_only').notNull().default(true),
+  /** Made by an agent: only ever runs for leads (and customers) assigned to that agent. Null = agency-wide (Super Admin). */
+  ownerId: uuid('owner_id'),
   createdAt: createdAt(),
   updatedAt: ts('updated_at').notNull().default(now),
 });
@@ -469,6 +473,8 @@ export const campaigns = mysqlTable('campaigns', {
   sentAt: ts('sent_at'),
   recipients: int('recipients').notNull().default(0),
   excluded: int('excluded').notNull().default(0),
+  /** Made by an agent: only goes to leads (and customers) assigned to that agent. Null = agency-wide (Super Admin). */
+  ownerId: uuid('owner_id'),
   createdAt: createdAt(),
 });
 
