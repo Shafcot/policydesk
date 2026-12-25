@@ -1,4 +1,5 @@
 // Dialer (speed dial, favorites), calendar and inbox endpoints.
+import { createOnce } from '../services/dedupe.js';
 import { Router } from 'express';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -184,11 +185,14 @@ workRouter.post('/messages/direct', ah<AuthedRequest>(async (req, res) => {
   let lead = pool.find((l) => (phone ? digits(l.phone) === digits(phone) : (l.email ?? '').toLowerCase() === email));
   if (!lead) {
     const name = [b.firstName, b.lastName].filter(Boolean).join(' ');
-    [lead] = await insertReturning(db, leads, {
-      agencyId: req.user.agencyId, firstName: b.firstName || (phone ?? email!).slice(0, 80), lastName: b.lastName || '-',
-      phone: phone ?? '', email, line: 'Auto', type: lineType('Auto'), source: 'Direct message', agentId: req.user.id,
-    });
-    await db.insert(notes).values({ leadId: lead.id, userId: req.user.id, body: `Added when ${req.user.name} sent ${name || 'them'} a${b.channel === 'sms' ? ' text' : 'n email'}.` });
+    ({ lead } = await createOnce(req.user.agencyId, phone, email, async () => {
+      const [made] = await insertReturning(db, leads, {
+        agencyId: req.user.agencyId, firstName: b.firstName || (phone ?? email!).slice(0, 80), lastName: b.lastName || '-',
+        phone: phone ?? '', email, line: 'Auto', type: lineType('Auto'), source: 'Direct message', agentId: req.user.id,
+      });
+      await db.insert(notes).values({ leadId: made.id, userId: req.user.id, body: `Added when ${req.user.name} sent ${name || 'them'} a${b.channel === 'sms' ? ' text' : 'n email'}.` });
+      return made;
+    }));
   }
   if (lead.optOut) throw badRequest('This person opted out. Messages are blocked.');
   if (b.channel === 'sms' && lead.smsConsent === false) throw badRequest('This person didn’t agree to texts on the quote form. Call or email them instead.');

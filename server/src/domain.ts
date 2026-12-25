@@ -61,11 +61,18 @@ export type Role = (typeof ROLES)[number];
 export const AGENT_STATUSES = ['available', 'oncall', 'offline'] as const;
 export type AgentStatus = (typeof AGENT_STATUSES)[number];
 
-export const PERSONAL_LINES = ['Auto', 'Home', 'Renters', 'Life', 'Umbrella'] as const;
+export const PERSONAL_LINES = ['Auto', 'Home', 'Renters', 'Life', 'Umbrella', 'Motorcycle', 'ATV', 'Boat', 'Trailer', 'Landlord'] as const;
 export const COMMERCIAL_LINES = ['Commercial Auto', 'General Liability', 'Workers Comp', 'BOP'] as const;
 export const LINES = [...PERSONAL_LINES, ...COMMERCIAL_LINES] as const;
-export const lineType = (line: string): 'personal' | 'commercial' =>
-  (COMMERCIAL_LINES as readonly string[]).includes(line) ? 'commercial' : 'personal';
+export type CustomLine = { name: string; type: 'personal' | 'commercial' };
+export const lineType = (line: string, custom: CustomLine[] = []): 'personal' | 'commercial' =>
+  (COMMERCIAL_LINES as readonly string[]).includes(line) || custom.some((c) => c.name === line && c.type === 'commercial') ? 'commercial' : 'personal';
+/** Built-in lines plus the ones the agency added in Settings. */
+export const agencyLines = (custom: CustomLine[] = []) => [...new Set([...LINES, ...custom.map((c) => c.name)])];
+/** Carriers shown first, in this order (the first is the default). */
+export const CARRIER_ORDER = ['Farmers', 'Foremost', 'Bristol West', 'Progressive'];
+export const orderCarriers = (list: readonly string[]) => [...new Set([...CARRIER_ORDER, ...list])];
+/** Any line name (validated against the agency's lines where it matters). */
 
 export type AgencySettings = {
   /** 'none' = new leads stay unassigned until someone assigns them (Assign to me, or an admin picks the agent). */
@@ -106,6 +113,8 @@ export type AgencySettings = {
   screeningQuestions: string[];
   /** Carriers offered when recording a policy. */
   carriers: string[];
+  /** Lines of insurance the agency added on top of the built-in ones. */
+  customLines: CustomLine[];
   /** Call scripts shown in the call screen. Key "*" = all policy types; otherwise a line of insurance. */
   callScripts: Record<string, CallScript>;
   /** Main number phone menu (IVR). */
@@ -171,6 +180,7 @@ export const DEFAULT_SETTINGS: AgencySettings = {
   agentTargetsVisible: false,
   targetStartDay: 1,
   carriers: [],
+  customLines: [],
   callScripts: {
     '*': {
       opening: 'Hi {first}, this is {agent} with {agency}. You asked for a {line} insurance quote, and I can get you a few options in about five minutes. Is now still a good time?',

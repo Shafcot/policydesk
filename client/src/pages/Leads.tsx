@@ -3,9 +3,9 @@ import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, qs } from '../lib/api';
 import { useMe } from '../lib/auth';
-import { BAD, BAD_REASONS, LINES, STAGES, STG, fullName, isBlockingBad, type BadReason, type Lead, type Stage } from '../lib/domain';
+import { BAD, BAD_REASONS, STAGES, STG, fullName, isBlockingBad, type BadReason, type Lead, type Stage } from '../lib/domain';
 import { ago, fdt } from '../lib/format';
-import { useLookups, useTeam } from '../lib/hooks';
+import { useLookups, useTeam, useLines } from '../lib/hooks';
 import { useToast } from '../lib/toast';
 import { Icon } from '../components/Icon';
 import { Avatar, colorFor, Empty, Loading, PageHead, Pill, StagePill } from '../components/ui';
@@ -31,6 +31,7 @@ function exportCsv(rows: Lead[], team: Map<string, string>) {
 }
 
 export function Leads() {
+  const lines = useLines();
   const { isAdmin, isSuperAdmin } = useMe();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') === 'intake' ? 'intake' : 'all';
@@ -93,7 +94,7 @@ export function Leads() {
         <select className="input" value={f.stage} onChange={set('stage')} aria-label="Stage"><option value="">All stages</option>{STAGES.map((s) => <option key={s.k} value={s.k}>{s.n}</option>)}</select>
         <select className="input" value={f.source} onChange={set('source')} aria-label="Source"><option value="">All sources</option>{(lookups.data?.sources ?? []).filter((s) => !s.hidden || s.name === f.source).map((s) => <option key={s.id}>{s.name}</option>)}</select>
         {<select className="input" value={f.agent} onChange={set('agent')} aria-label="Agent"><option value="">All agents</option><option value="none">Unassigned</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
-        <select className="input" value={f.line} onChange={set('line')} aria-label="Line"><option value="">All lines</option>{LINES.map((l) => <option key={l}>{l}</option>)}</select>
+        <select className="input" value={f.line} onChange={set('line')} aria-label="Line"><option value="">All lines</option>{lines.map((l) => <option key={l}>{l}</option>)}</select>
         <select className="input" value={f.type} onChange={set('type')} aria-label="Type"><option value="">Personal & commercial</option><option value="personal">Personal</option><option value="commercial">Commercial</option></select>
         <select className="input" value={f.days} onChange={set('days')} aria-label="Date"><option value="">Any date</option><option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="custom">Custom date & time…</option></select>
         {f.days === 'custom' && <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>

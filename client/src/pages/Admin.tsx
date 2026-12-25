@@ -4,14 +4,14 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
 import { useMe } from '../lib/auth';
-import { LINES, PICKABLE_RESULTS, STG, type User } from '../lib/domain';
+import { PICKABLE_RESULTS, STG, type User } from '../lib/domain';
 import { fdateY } from '../lib/format';
-import { useLookups, usePublicSettings, useTeam, useTemplates, type Template } from '../lib/hooks';
+import { useLookups, usePublicSettings, useTeam, useTemplates, type Template, useLines } from '../lib/hooks';
 import { useToast } from '../lib/toast';
 import { Icon } from '../components/Icon';
 import { Avatar, colorFor, Loading, Modal, PageHead, Pill, ResultPill, StagePill } from '../components/ui';
 import { ApiKeys, DriveBackup, LeadVendors } from '../components/IntegrationKeys';
-import { AiTextingSettings, CarrierSettings, PhoneMenuSettings, ScriptSettings, TargetSettings, type ExtraSettings } from '../components/SettingsExtra';
+import { AiTextingSettings, CarrierSettings, LineSettings, PhoneMenuSettings, ScriptSettings, TargetSettings, type ExtraSettings } from '../components/SettingsExtra';
 import { BuySearch, prettyNumber, useNumbers } from '../components/NumberPicker';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -83,6 +83,7 @@ export function Users() {
 }
 
 function UserModal({ user, onClose, onInvited }: { user: User | null; onClose: () => void; onInvited: (link: string) => void }) {
+  const lines = useLines();
   const { isSuperAdmin } = useMe();
   const qc = useQueryClient();
   const toast = useToast();
@@ -133,7 +134,7 @@ function UserModal({ user, onClose, onInvited }: { user: User | null; onClose: (
         <div className="field"><label>Working hours</label><div className="row" style={{ flexWrap: 'nowrap' }}><input className="input" type="time" value={f.hoursStart} onChange={(e) => setF({ ...f, hoursStart: e.target.value })} aria-label="Start" /><input className="input" type="time" value={f.hoursEnd} onChange={(e) => setF({ ...f, hoursEnd: e.target.value })} aria-label="End" /></div></div>
         <div className="field"><label htmlFor="u-min">Min calls / day</label><input id="u-min" className="input num" type="number" value={f.minCallsPerDay} onChange={(e) => setF({ ...f, minCallsPerDay: Number(e.target.value) })} /></div>
         <div className="field"><label htmlFor="u-max">Max calls / day</label><input id="u-max" className="input num" type="number" value={f.maxCallsPerDay} onChange={(e) => setF({ ...f, maxCallsPerDay: Number(e.target.value) })} /></div>
-        <div className="field full"><label>Lines of insurance</label><div className="chips">{LINES.map((l) => <button type="button" key={l} className={`chip ${f.lines.includes(l) ? 'on' : ''}`} onClick={() => toggle('lines', l)}>{l}</button>)}</div></div>
+        <div className="field full"><label>Lines of insurance</label><div className="chips">{lines.map((l) => <button type="button" key={l} className={`chip ${f.lines.includes(l) ? 'on' : ''}`} onClick={() => toggle('lines', l)}>{l}</button>)}</div></div>
         {isSuperAdmin && <div className="field full"><label htmlFor="u-num">Phone number</label>
           <select id="u-num" className="input" value={pick} onChange={(e) => { setPick(e.target.value); setBuyNumber(''); }}>
             <option value="keep">{current ? `Keep ${prettyNumber(current.number)}` : user ? 'No number (uses the default caller ID)' : 'No number for now (uses the default caller ID)'}</option>
@@ -164,7 +165,7 @@ type Settings = {
 } & ExtraSettings;
 type SettingsResp = { agency: { name: string; brandName: string; brandColor: string | null; logoUrl: string | null }; settings: Settings };
 
-const TABS = [['assignment', 'Lead assignment'], ['calls', 'Call schedule'], ['pipeline', 'Pipeline rules'], ['fields', 'Custom fields'], ['sources', 'Lead sources'], ['templates', 'Message templates'], ['reviews', 'Review links'], ['hours', 'Business hours'], ['brand', 'Branding'], ['optout', 'Opt-out'], ['targets', 'Targets'], ['scripts', 'Call scripts'], ['carriers', 'Carriers'], ['phone', 'Phone menu'], ['ai', 'AI texting'], ['backups', 'Backups'], ['integrations', 'Integrations']] as const;
+const TABS = [['assignment', 'Lead assignment'], ['calls', 'Call schedule'], ['pipeline', 'Pipeline rules'], ['fields', 'Custom fields'], ['sources', 'Lead sources'], ['templates', 'Message templates'], ['reviews', 'Review links'], ['hours', 'Business hours'], ['brand', 'Branding'], ['optout', 'Opt-out'], ['targets', 'Targets'], ['scripts', 'Call scripts'], ['carriers', 'Carriers & lines'], ['phone', 'Phone menu'], ['ai', 'AI texting'], ['backups', 'Backups'], ['integrations', 'Integrations']] as const;
 type Tab = (typeof TABS)[number][0];
 /** Settings only the Super Admin sees: lead-source links and integration keys. */
 const SUPER_TABS: string[] = ['sources', 'integrations'];
@@ -257,7 +258,7 @@ export function SettingsPage() {
           </>}
           {tab === 'targets' && <TargetSettings s={s} set={set as never} />}
           {tab === 'scripts' && <ScriptSettings s={s} set={set as never} />}
-          {tab === 'carriers' && <CarrierSettings s={s} set={set as never} fallback={pub.data?.carriers ?? []} />}
+          {tab === 'carriers' && <><CarrierSettings s={s} set={set as never} fallback={pub.data?.carriers ?? []} /><LineSettings s={s as never} set={set as never} /></>}
           {tab === 'phone' && <PhoneMenuSettings s={s} set={set as never} />}
           {tab === 'ai' && <AiTextingSettings s={s} set={set as never} />}
           {tab === 'backups' && <><h2>Backups</h2><DriveBackup mode="tab" /></>}

@@ -4,11 +4,12 @@ import { z } from 'zod';
 import { db } from '../db/client.js';
 import { appointments, calls, customers, leads, liveCalls, messages, notes, policies, users, voicemails } from '../db/schema.js';
 import { signPath } from '../integrations/signed.js';
-import { BAD_REASONS, LOGGABLE_RESULTS, LINES, STAGES, lineType } from '../domain.js';
+import { BAD_REASONS, LOGGABLE_RESULTS, STAGES, agencyLines, lineType } from '../domain.js';
 import { markBad } from '../services/badleads.js';
 import { ah, badRequest, forbidden, HttpError } from '../lib/http.js';
 import { isAdmin, isManager, requireAdmin, type AuthedRequest } from '../middleware/auth.js';
 import { assertCanCall, getViewableLead, getVisibleLead, viewScope } from '../services/scope.js';
+import { DuplicateLeadError, createOnce } from '../services/dedupe.js';
 import { assignmentPool, getSettings, notify, pickAgent, recordCall, setStage } from '../services/rules.js';
 import { fire, stopRuns } from '../services/automation.js';
 import { emitLead } from '../services/realtime.js';
@@ -93,7 +94,7 @@ const NewLead = z.object({
   phone: z.string().trim().max(40).refine(validPhone, 'Enter a full phone number with area code'),
   email: z.string().email().optional().or(z.literal('')),
   company: z.string().max(160).optional(),
-  line: z.enum(LINES),
+  line: z.string().trim().min(1).max(40),
   source: z.string().min(1).max(80),
   /** Dial pad: the person who just called this number keeps the lead instead of auto-assignment. */
   assignToMe: z.boolean().optional(),
@@ -110,18 +111,31 @@ leadsRouter.post('/', ah<AuthedRequest>(async (req, res) => {
     if (!u) throw badRequest('That teammate wasn’t found');
     owner = { id: u.id, name: u.name };
   }
-  const lead = await createLead(req.user.agencyId, body, owner);
-  res.status(201).json(lead);
+  try {
+    const lead = await createLead(req.user.agencyId, body, owner);
+    res.status(201).json(lead);
+  } catch (e) {
+    if (!(e instanceof DuplicateLeadError)) throw e;
+    const who = e.lead.agentId ? (await db.query.users.findFirst({ where: eq(users.id, e.lead.agentId) }))?.name : null;
+    res.status(409).json({ error: `${e.lead.firstName} ${e.lead.lastName === '-' ? '' : e.lead.lastName}`.trim() + ` is already a lead${who ? ` (assigned to ${who})` : ''}. Opening it instead.`, code: `duplicate:${e.lead.id}`, leadId: e.lead.id });
+  }
 }));
 
 /** `quiet`: an old lead brought in late (e.g. recovered from Facebook): no automations, texts or alerts, and it keeps its real arrival time. */
+/** Creates the lead, or throws DuplicateLeadError with the existing lead when this person is already one (same phone or email). */
 export async function createLead(agencyId: string, body: z.infer<typeof NewLead> & { smsConsent?: boolean }, owner?: { id: string; name: string }, quiet?: { createdAt: Date }) {
+  const r = await createOnce(agencyId, body.phone, body.email, () => insertNewLead(agencyId, body, owner, quiet));
+  if (!r.created) throw new DuplicateLeadError(r.lead);
+  return r.lead;
+}
+
+async function insertNewLead(agencyId: string, body: z.infer<typeof NewLead> & { smsConsent?: boolean }, owner?: { id: string; name: string }, quiet?: { createdAt: Date }) {
   // Every new lead gets an agent: the agency's rule, else (nobody matches right now, e.g. everyone offline) the next in turn.
   const agent = owner ?? await pickAgent({ agencyId, line: body.line }) ?? (await assignmentPool({ agencyId, line: body.line }, db, { bulk: true }))[0] ?? null;
   const [lead] = await insertReturning(db, leads, {
     ...(quiet ? { createdAt: quiet.createdAt, automation: null } : {}),
     agencyId, firstName: body.firstName, lastName: body.lastName, phone: body.phone, email: body.email || null,
-    company: body.company || null, line: body.line, type: lineType(body.line), source: body.source,
+    company: body.company || null, line: body.line, type: lineType(body.line, (await getSettings(agencyId)).customLines), source: body.source,
     agentId: agent?.id ?? null, ...(quiet ? {} : { automation: 'New-lead drip' }), ...(body.smsConsent !== undefined ? { smsConsent: body.smsConsent } : {}),
   });
   await db.insert(notes).values({ leadId: lead.id, body: `Lead received from ${body.source}. Requested ${body.line} quote.` });
@@ -175,7 +189,7 @@ const Patch = z.object({
   lastName: z.string().trim().max(80).optional(),
   phone: z.string().trim().max(40).optional(),
   company: z.string().trim().max(160).optional(),
-  line: z.enum(LINES).optional(),
+  line: z.string().trim().min(1).max(40).optional(),
   source: z.string().trim().min(1).max(80).optional(),
   automation: z.string().nullable().optional(),
   /** Take over from the AI ('stopped') or hand back to it (null = AI may answer again). */
@@ -203,7 +217,7 @@ leadsRouter.patch('/:id', ah<AuthedRequest>(async (req, res) => {
       set.phone = body.phone;
     }
     if (body.company !== undefined) set.company = body.company || null;
-    if (body.line !== undefined) { set.line = body.line; set.type = lineType(body.line); }
+    if (body.line !== undefined) { set.line = body.line; set.type = lineType(body.line, (await getSettings(req.user.agencyId)).customLines); }
     if (body.source !== undefined) set.source = body.source;
     if (body.aiStatus !== undefined) { set.aiStatus = body.aiStatus; if (body.aiStatus === null) set.aiTurns = 0; }
     await tx.update(leads).set(set).where(eq(leads.id, lead.id));
@@ -367,6 +381,7 @@ leadsRouter.post('/import', ah<AuthedRequest>(async (req, res) => {
     /** A row whose lead is already in Bliss fills in that lead's empty details (address, city, state, ZIP, email, company). Nothing filled in is overwritten. */
     fillExisting: z.boolean().default(false) }).parse(req.body);
   const team = await db.query.users.findMany({ where: eq(users.agencyId, req.user.agencyId) });
+  const importLines = agencyLines((await getSettings(req.user.agencyId)).customLines);
   const existing = b.fillExisting
     ? await db.select({ id: leads.id, phone: leads.phone, email: leads.email, company: leads.company, custom: leads.custom }).from(leads).where(eq(leads.agencyId, req.user.agencyId))
     : (await db.select({ phone: leads.phone, email: leads.email }).from(leads).where(eq(leads.agencyId, req.user.agencyId))).map((l) => ({ ...l, id: '', company: null as string | null, custom: {} as Record<string, string> }));
@@ -413,7 +428,7 @@ leadsRouter.post('/import', ah<AuthedRequest>(async (req, res) => {
       if (seenEmail.has(email)) { duplicates++; continue; }
     }
     if (email) seenEmail.add(email);
-    const line = LINES.find((l) => l.toLowerCase() === (r.line ?? '').trim().toLowerCase()) ?? 'Auto';
+    const line = importLines.find((l) => l.toLowerCase() === (r.line ?? '').trim().toLowerCase()) ?? 'Auto';
     const stage = stageByName.get((r.stage ?? '').trim().toLowerCase() as never) ?? 'new';
     let agentId = team.find((u) => u.email.toLowerCase() === (r.agentEmail ?? '').trim().toLowerCase())?.id ?? null;
     // Every lead gets an agent: the file's agent email, else the agency's rule (e.g. round robin), taking turns across the whole file.

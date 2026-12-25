@@ -20,6 +20,8 @@ type Automation = {
   id: string; name: string; active: boolean; trigger: Trigger; triggerConfig: { stages?: Stage[]; results?: CallResult[]; daysBefore?: number[]; days?: number; sources?: string[] };
   steps: Step[]; stopOnReply: boolean; stopOnBooking: boolean; stopOnWonLost: boolean; businessHoursOnly: boolean;
   stats?: { active: number; completed: number; stopped: number };
+  /** Agents: their own flows (only reach their assigned leads) are editable; the agency's are view-only. */
+  mine?: boolean; editable?: boolean;
 };
 type Run = { id: string; contact: string; status: 'active' | 'completed' | 'stopped'; stepIndex: number; nextRunAt: string; stopReason: string | null; updatedAt: string; log: { at: string; text: string }[] };
 
@@ -71,7 +73,7 @@ export function Automations() {
 
   return (
     <>
-      <PageHead title="Automations" sub="Trigger → wait → action flows. A flow stops when the lead replies, books, or is won/lost, and only sends during business hours."
+      <PageHead title="Automations" sub={isSuperAdmin ? 'Trigger → wait → action flows. A flow stops when the lead replies, books, or is won/lost, and only sends during business hours.' : 'Automations you create only ever reach the leads assigned to you. The agency’s automations are view only.'}
         actions={<button className="btn primary" onClick={() => { setSelId(null); setDraft(blank()); }}><Icon name="plus" className="sm" />New automation</button>} />
       <div className="auto-layout">
         <section className="panel">
@@ -79,8 +81,8 @@ export function Automations() {
           {list.map((a) => (
             <div key={a.id} className={`flow-card ${d?.id === a.id ? 'on' : ''}`} onClick={() => { setSelId(a.id); setDraft(structuredClone(a)); }}>
               <div className="row"><b>{a.name}</b>
-                <label className="switch" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={a.active} onChange={() => toggle.mutate(a)} aria-label={`${a.name} active`} /><span /></label></div>
-              <small className="muted"><Icon name="zap" className="sm" /> {TLABEL[a.trigger]}{a.trigger === 'new_lead' && a.triggerConfig.sources?.length ? ` from ${a.triggerConfig.sources.join(", ")}` : ''} · {a.steps.length} steps · {a.stats?.active ?? 0} in flow · {a.stats?.completed ?? 0} finished</small>
+                <label className="switch" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={a.active} disabled={a.editable === false} onChange={() => toggle.mutate(a)} aria-label={`${a.name} active`} /><span /></label></div>
+              <small className="muted"><Icon name="zap" className="sm" /> {TLABEL[a.trigger]}{a.trigger === 'new_lead' && a.triggerConfig.sources?.length ? ` from ${a.triggerConfig.sources.join(", ")}` : ''} · {a.steps.length} steps · {a.stats?.active ?? 0} in flow · {a.stats?.completed ?? 0} finished{a.mine ? ' · my leads only' : ''}</small>
             </div>
           ))}
           {!list.length && <div className="empty">No automations yet.</div>}
@@ -93,7 +95,7 @@ export function Automations() {
               <div className="row">
                 <label className="check"><input type="checkbox" checked={d.active} onChange={(e) => setDraft({ ...d, active: e.target.checked })} />Active</label>
                 {d.id && <button className="btn sm" onClick={() => setRuns(true)}>Activity</button>}
-                <button className="btn primary sm" disabled={!dirty || save.isPending || !d.name.trim()} onClick={() => save.mutate(d)}>{d.id ? 'Save' : 'Create'}</button>
+                {d.editable === false ? <small className="muted">The agency’s automation · view only</small> : <button className="btn primary sm" disabled={!dirty || save.isPending || !d.name.trim()} onClick={() => save.mutate(d)}>{d.id ? 'Save' : 'Create'}</button>}
               </div>
             </div>
             <div className="panel-b">
@@ -128,7 +130,7 @@ export function Automations() {
                 <label className="check"><input type="checkbox" checked={d.businessHoursOnly} onChange={(e) => setDraft({ ...d, businessHoursOnly: e.target.checked })} />Only send messages during business hours (set in Settings)</label>
               </div>
               {d.id && <div className="row" style={{ marginTop: 14, justifyContent: 'flex-end' }}>
-                {!isSuperAdmin ? null : confirmDel ? <button className="btn sm danger" onClick={() => del.mutate(d.id)}>Confirm delete</button> : <button className="btn sm danger" onClick={() => setConfirmDel(true)}><Icon name="trash" className="sm" />Delete automation</button>}
+                {!(isSuperAdmin || d.editable) ? null : confirmDel ? <button className="btn sm danger" onClick={() => del.mutate(d.id)}>Confirm delete</button> : <button className="btn sm danger" onClick={() => setConfirmDel(true)}><Icon name="trash" className="sm" />Delete automation</button>}
               </div>}
             </div>
           </section>

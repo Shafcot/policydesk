@@ -7,6 +7,7 @@ import { and, eq, like, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { agencies, callRecordings, leads, leadSources, notes, users } from '../db/schema.js';
 import { LINES, META_SOURCE } from '../domain.js';
+import { DuplicateLeadError } from '../services/dedupe.js';
 import { ah } from '../lib/http.js';
 import { createLead } from '../routes/leads.js';
 import { receiveReply } from '../services/inbound.js';
@@ -113,20 +114,27 @@ export async function intake(agencyId: string, source: string, l: LeadIn, opts: 
   if (!hasPhone && !email && !l.firstName) return { ok: false as const, reason: 'no name, phone or email' };
   const existing = hasPhone ? await leadByPhone(l.phone, agencyId)
     : email ? await db.query.leads.findFirst({ where: and(eq(leads.agencyId, agencyId), sql`lower(${leads.email}) = ${email.toLowerCase()}`) }) : null;
-  if (existing) {
-    // Already in Bliss: no second lead, but nothing is lost. The new submission is noted on their lead
-    // (once: a resent Meta lead with the same ID isn't noted twice).
+  // Already in Bliss: no second lead, but nothing is lost. The new submission is noted on their lead
+  // (once: a resent Meta lead with the same ID isn't noted twice).
+  const noteRepeat = async (prev: { id: string }) => {
     const metaId = opts.note?.match(/Meta lead ID: (\S+)/)?.[1];
-    const seen = metaId && await db.query.notes.findFirst({ where: and(eq(notes.leadId, existing.id), like(notes.body, `%Meta lead ID: ${metaId}%`)) });
+    const seen = metaId && await db.query.notes.findFirst({ where: and(eq(notes.leadId, prev.id), like(notes.body, `%Meta lead ID: ${metaId}%`)) });
     if (!seen) {
       const at = (opts.quiet?.createdAt ?? new Date()).toLocaleString('en-US', { timeZone: (await getSettings(agencyId)).timezone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
       const given = [l.firstName && `${l.firstName} ${l.lastName ?? ''}`.trim(), l.phone, email].filter(Boolean).join(' · ');
       const body = [`Submitted again through ${source} on ${at}.`, given && `Details given: ${given}`, opts.note].filter(Boolean).join('\n');
-      await db.insert(notes).values({ leadId: existing.id, body: body.slice(0, 5000) });
+      await db.insert(notes).values({ leadId: prev.id, body: body.slice(0, 5000) });
     }
-    return { ok: true as const, duplicate: true };
+    return { ok: true as const, duplicate: true as boolean, id: prev.id };
+  };
+  if (existing) return noteRepeat(existing);
+  let lead;
+  try {
+    lead = await createLead(agencyId, { firstName: (l.firstName || 'Unknown').slice(0, 80), lastName: (l.lastName || '-').slice(0, 80), phone: hasPhone ? l.phone : '', email, company: l.company, line: pickLine(l.line) as (typeof LINES)[number], source }, undefined, opts.quiet);
+  } catch (e) {
+    if (e instanceof DuplicateLeadError) return noteRepeat(e.lead);
+    throw e;
   }
-  const lead = await createLead(agencyId, { firstName: (l.firstName || 'Unknown').slice(0, 80), lastName: (l.lastName || '-').slice(0, 80), phone: hasPhone ? l.phone : '', email, company: l.company, line: pickLine(l.line) as (typeof LINES)[number], source }, undefined, opts.quiet);
   if (opts.note) await db.insert(notes).values({ leadId: lead.id, body: opts.note.slice(0, 5000) });
   // Extra form questions fill the agency's custom fields (matched by key, label or a common alias); the rest go in a note.
   const st = await getSettings(agencyId);
@@ -139,7 +147,7 @@ export async function intake(agencyId: string, source: string, l: LeadIn, opts: 
   }
   if (Object.keys(custom).length) await db.update(leads).set({ custom }).where(eq(leads.id, lead.id));
   if (leftovers.length) await db.insert(notes).values({ leadId: lead.id, body: `Form answers from ${source}:\n${leftovers.join('\n')}` });
-  return { ok: true as const, id: lead.id };
+  return { ok: true as const, duplicate: false as boolean, id: lead.id };
 }
 
 const norm = (k: string) => k.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');

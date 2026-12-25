@@ -39,7 +39,7 @@ export type BadReason = (typeof BAD_REASONS)[number]['k'];
 export const BAD = Object.fromEntries(BAD_REASONS.map((r) => [r.k, r])) as Record<BadReason, (typeof BAD_REASONS)[number]>;
 export const isBlockingBad = (r: BadReason | null | undefined) => r === 'dns' || r === 'dnc';
 
-export const PERSONAL_LINES = ['Auto', 'Home', 'Renters', 'Life', 'Umbrella'];
+export const PERSONAL_LINES = ['Auto', 'Home', 'Renters', 'Life', 'Umbrella', 'Motorcycle', 'ATV', 'Boat', 'Trailer', 'Landlord'];
 export const COMMERCIAL_LINES = ['Commercial Auto', 'General Liability', 'Workers Comp', 'BOP'];
 export const LINES = [...PERSONAL_LINES, ...COMMERCIAL_LINES];
 
@@ -65,7 +65,7 @@ export type Lead = {
 };
 export type Call = { id: string; startedAt: string; durationSec: number; result: CallResult; recordingUrl: string | null; summary: string | null; notes: string | null; transcript: { speaker: string; text: string }[] | null; transcriptStatus: string | null; userName: string | null; twilioSid?: string | null };
 export type Note = { id: string; body: string; createdAt: string; userName: string | null };
-export type Message = { id: string; channel: 'sms' | 'email'; direction: 'in' | 'out'; subject: string | null; body: string; automated: boolean; status: string; createdAt: string };
+export type Message = { id: string; channel: 'sms' | 'email'; direction: 'in' | 'out'; subject: string | null; body: string; automated: boolean; status: string; createdAt: string; openedAt?: string | null; error?: string | null };
 export type Appointment = { id: string; startsAt: string; durationMin: number; type: string; status: 'scheduled' | 'done' | 'noshow' | 'cancelled'; userId: string; remindCustomer?: boolean };
 export type Policy = { id: string; policyNumber: string; carrier: string; line: string; premium: number; renewalDate: string; effectiveDate: string; status?: string };
 export type LeadDetail = Lead & {
