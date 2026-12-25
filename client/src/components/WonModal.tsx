@@ -2,14 +2,15 @@ import { useState } from 'react';
 import { celebrateSale } from './Celebration';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
-import { LINES, fullName, type Lead } from '../lib/domain';
-import { useLookups, useTeam } from '../lib/hooks';
+import { fullName, type Lead } from '../lib/domain';
+import { useLookups, useTeam, useLines } from '../lib/hooks';
 import { useMe } from '../lib/auth';
 import { useToast } from '../lib/toast';
 import { Modal } from './ui';
 
 /** `renewal`: the lead was marked Current Customer. Recording the renewal is optional and credits the lead's assigned agent. */
 export function WonModal({ lead, onClose, renewal = false }: { lead: Lead; onClose: () => void; renewal?: boolean }) {
+  const lines = useLines();
   const qc = useQueryClient();
   const toast = useToast();
   const lookups = useLookups();
@@ -34,7 +35,7 @@ export function WonModal({ lead, onClose, renewal = false }: { lead: Lead; onClo
       toast(added ? `${f.line} policy added for ${fullName(lead)}. Sale recorded.` : `${fullName(lead)} is now a customer. Sale recorded and review request queued.`, 'dollar');
       setAdded((n) => n + 1);
       setErr('');
-      if (more) setF(blank(LINES.find((x) => x !== f.line) ?? f.line)); else onClose();
+      if (more) setF(blank(lines.find((x) => x !== f.line) ?? f.line)); else onClose();
     },
     onError: (e) => setErr(e instanceof ApiError ? e.message : 'Could not save'),
   });
@@ -51,7 +52,7 @@ export function WonModal({ lead, onClose, renewal = false }: { lead: Lead; onClo
       <div className="form-grid">
         <div className="field"><label htmlFor="w-by">Sold by</label><select id="w-by" className="input" value={soldBy} onChange={(e) => setSoldBy(e.target.value)}>{[...(team.data ?? [])].filter((u) => u.active !== false || u.id === me.id).sort((a, b) => a.name.localeCompare(b.name)).map((u) => <option key={u.id} value={u.id}>{u.name}{u.id === me.id ? ' (me)' : ''}</option>)}{!(team.data ?? []).some((u) => u.id === me.id) && <option value={me.id}>{me.name} (me)</option>}</select></div>
         <div className="field"><label htmlFor="w-carrier">Carrier</label><select id="w-carrier" className="input" value={f.carrier} onChange={(e) => setF({ ...f, carrier: e.target.value })}>{(lookups.data?.carriers ?? []).map((c) => <option key={c}>{c}</option>)}</select></div>
-        <div className="field"><label htmlFor="w-line">Line</label><select id="w-line" className="input" value={f.line} onChange={(e) => setF({ ...f, line: e.target.value })}>{LINES.map((l) => <option key={l}>{l}</option>)}</select></div>
+        <div className="field"><label htmlFor="w-line">Line</label><select id="w-line" className="input" value={f.line} onChange={(e) => setF({ ...f, line: e.target.value })}>{lines.map((l) => <option key={l}>{l}</option>)}</select></div>
         <div className="field"><label htmlFor="w-prem">Annual premium ($)</label><input id="w-prem" className="input num" type="number" min="1" value={f.premium} onChange={(e) => setF({ ...f, premium: e.target.value })} /></div>
         <div className="field"><label htmlFor="w-no">Policy number</label><input id="w-no" className="input mono" value={f.policyNumber} onChange={(e) => setF({ ...f, policyNumber: e.target.value })} /></div>
         <div className="field"><label htmlFor="w-eff">Effective date</label><input id="w-eff" className="input" type="date" value={f.effectiveDate} onChange={(e) => setF({ ...f, effectiveDate: e.target.value })} /></div>

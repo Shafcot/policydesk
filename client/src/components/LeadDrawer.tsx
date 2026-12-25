@@ -16,6 +16,7 @@ import { useCalls } from '../lib/calls';
 import { DeleteLeadsModal } from './DeleteLeads';
 import { Composer } from './Composer';
 import { DeleteEntry } from './DeleteEntry';
+import { MsgTicks } from './MsgTicks';
 import { BookModal } from '../pages/Calendar';
 import { EditPolicyModal } from '../pages/Book';
 import type { Policy } from '../lib/domain';
@@ -240,7 +241,7 @@ function DrawerBody({ id, onClose, embedded }: { id: string; onClose?: () => voi
                 <div className="thread">
                   {(tab === 'sms' ? sms : emails).map((m) => (
                     <div key={m.id} className={`bubble ${m.direction} ${tab === 'email' ? 'email' : ''}`}>
-                      {m.subject && <span className="subj">{m.subject}</span>}{m.body}<small>{fdt(m.createdAt)}{m.automated ? ' · automation' : ''}{m.status === 'queued' ? ' · queued' : ''}<DeleteEntry sep path={`/messages/${m.id}`} what="message" leadId={l.id} /></small>
+                      {m.subject && <span className="subj">{m.subject}</span>}{m.body}<small>{fdt(m.createdAt)}{m.automated ? ' · automation' : ''}<MsgTicks m={m} /><DeleteEntry sep path={`/messages/${m.id}`} what="message" leadId={l.id} /></small>
                     </div>
                   ))}
                   {!(tab === 'sms' ? sms : emails).length && <p className="muted">No messages yet.</p>}

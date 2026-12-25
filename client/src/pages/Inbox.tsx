@@ -4,12 +4,14 @@ import { api, ApiError } from '../lib/api';
 import { useToast } from '../lib/toast';
 import { Icon } from '../components/Icon';
 import { useMe } from '../lib/auth';
-import { STG, type LeadDetail, type Stage } from '../lib/domain';
+import { STG, isBlockingBad, type LeadDetail, type Stage } from '../lib/domain';
+import { useCalls } from '../lib/calls';
 import { ago, fdt } from '../lib/format';
 import { useOpenLead } from '../lib/leadLink';
 import { Avatar, Empty, Loading, Modal, PageHead, StagePill } from '../components/ui';
 import { Composer } from '../components/Composer';
 import { DeleteEntry } from '../components/DeleteEntry';
+import { MsgTicks } from '../components/MsgTicks';
 
 type Conv = { leadId: string; name: string; stage: Stage; phone: string; email: string | null; optOut: boolean; lastAt: string; unread: number; sms: number; email_count: number; last: { channel: 'sms' | 'email'; direction: 'in' | 'out'; subject: string | null; body: string } | null };
 type Filter = 'all' | 'sms' | 'email' | 'unread';
@@ -55,6 +57,7 @@ export function Inbox() {
 function Thread({ leadId, filter }: { leadId: string; filter: Filter }) {
   const qc = useQueryClient();
   const openLead = useOpenLead();
+  const calls = useCalls();
   const { data: l } = useQuery({ queryKey: ['lead', leadId], queryFn: () => api<LeadDetail>(`/leads/${leadId}`) });
   const [ch, setCh] = useState<'sms' | 'email'>('sms');
   const read = useMutation({ mutationFn: () => api(`/leads/${leadId}/read`, { method: 'POST' }), onSuccess: () => qc.invalidateQueries({ queryKey: ['inbox'] }) });
@@ -69,13 +72,16 @@ function Thread({ leadId, filter }: { leadId: string; filter: Filter }) {
     <>
       <div className="th-h">
         <div className="who"><Avatar name={`${l.firstName} ${l.lastName}`} color={STG[l.stage].c} /><div><b>{l.firstName} {l.lastName}</b><small>{l.phone}{l.email ? ` · ${l.email}` : ''}{l.agentName ? ` · ${l.agentName}` : ''}</small></div></div>
-        <div className="row"><StagePill stage={l.stage} /><button className="btn sm" onClick={() => openLead(l.id)}>Lead page</button></div>
+        <div className="row"><StagePill stage={l.stage} />
+          <button className="btn sm primary" disabled={!l.phone || !!l.lockedByName || isBlockingBad(l.badReason) || (!!calls.active && calls.active.state !== 'ended')}
+            title={isBlockingBad(l.badReason) ? 'This number can’t be called' : l.lockedByName ? `On a call with ${l.lockedByName}` : `Call ${l.phone}`} onClick={() => void calls.callLead(l)}><Icon name="phone" className="sm" />Call</button>
+          <button className="btn sm" onClick={() => openLead(l.id)}>Lead page</button></div>
       </div>
       <div className="scroll" ref={scroller}><div className="thread">
         {msgs.map((m) => (
           <div key={m.id} className={`bubble ${m.direction} ${m.channel === 'email' ? 'email' : ''}`}>
             {m.channel === 'email' && <span className="subj">✉ {m.subject}</span>}{m.body}
-            <small>{m.channel.toUpperCase()} · {fdt(m.createdAt)}{m.automated ? ' · automation' : ''}{m.status === 'queued' ? ' · queued' : ''}<DeleteEntry sep path={`/messages/${m.id}`} what="message" leadId={leadId} /></small>
+            <small>{m.channel.toUpperCase()} · {fdt(m.createdAt)}{m.automated ? ' · automation' : ''}<MsgTicks m={m} /><DeleteEntry sep path={`/messages/${m.id}`} what="message" leadId={leadId} /></small>
           </div>
         ))}
       </div></div>

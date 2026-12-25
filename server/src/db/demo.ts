@@ -26,6 +26,7 @@ const FN = ['James', 'Olivia', 'Noah', 'Emma', 'Liam', 'Ava', 'Ethan', 'Sophia',
 const LN = ['Johnson', 'Williams', 'Brown', 'Garcia', 'Miller', 'Davis', 'Martinez', 'Wilson', 'Anderson', 'Thomas', 'Moore', 'Jackson', 'Martin', 'Lee', 'Thompson', 'White', 'Harris', 'Clark', 'Lewis', 'Walker', 'Hall', 'Young', 'King', 'Wright', 'Hill', 'Scott'];
 const BIZ = ['Lone Star Plumbing', 'Hill Country Roofing', 'Riverbend Bakery', 'Apex Freight LLC', 'Cedar Park Dental', 'Bluebonnet Landscaping', 'Summit HVAC', 'Northline Electric'];
 const PREMIUM: Record<string, [number, number]> = { Auto: [1300, 2600], Home: [1200, 3200], Renters: [180, 360], Life: [600, 2400], Umbrella: [300, 650], 'Commercial Auto': [4500, 14000], 'General Liability': [1200, 6500], 'Workers Comp': [3000, 18000], BOP: [1500, 5200] };
+const DEMO_PERSONAL = PERSONAL_LINES.filter((l) => l in PREMIUM);
 const prem = (line: string) => { const [a, b] = PREMIUM[line]; return Math.round((a + rnd() * (b - a)) / 10) * 10; };
 const phone = () => `(${pick(['512', '737', '210', '469', '214'])}) 555-0${rint(100, 199)}`;
 
@@ -82,7 +83,7 @@ export async function seedDemo() {
   for (const [stage, count] of plan) {
     for (let i = 0; i < count; i++) {
       const type = rnd() < 0.7 ? 'personal' : 'commercial';
-      const line = type === 'personal' ? pick(PERSONAL_LINES) : pick(COMMERCIAL_LINES);
+      const line = type === 'personal' ? pick(DEMO_PERSONAL) : pick(COMMERCIAL_LINES);
       const elig = agents.filter((a) => a.lines.includes(line) && a.status !== 'offline');
       const agent = stage === 'new' && i < 3 ? null : (i % 4 === 0 && elig.includes(maya) ? maya : pick(elig.length ? elig : agents));
       const ageDays = stage === 'new' ? rnd() * 2 : stage === 'requote' ? 150 + rnd() * 30 : 2 + rnd() * 80;
@@ -155,7 +156,7 @@ export async function seedDemo() {
   // Imported book of business (older customers) → renewals in the next 90 days + six months of production.
   for (let i = 0; i < 30; i++) {
     const type = rnd() < 0.72 ? 'personal' : 'commercial';
-    const line = type === 'personal' ? pick(PERSONAL_LINES) : pick(COMMERCIAL_LINES);
+    const line = type === 'personal' ? pick(DEMO_PERSONAL) : pick(COMMERCIAL_LINES);
     const agent = i < 4 ? maya : pick(agents.filter((a) => a.lines.includes(line)));
     const eff = new Date(Date.now() - rint(8, 358) * DAY); const ren = new Date(eff); ren.setFullYear(ren.getFullYear() + 1);
     const name = `${pick(FN)} ${pick(LN)}`;

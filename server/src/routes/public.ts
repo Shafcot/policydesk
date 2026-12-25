@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { db } from '../db/client.js';
 import { agencies, leads, users } from '../db/schema.js';
 import { LINES, lineType } from '../domain.js';
+import { DuplicateLeadError, createOnce } from '../services/dedupe.js';
 import { ah, badRequest, notFound } from '../lib/http.js';
 import { bookLead, freeSlots } from '../services/booking.js';
 import { emitLead } from '../services/realtime.js';
@@ -34,19 +35,17 @@ publicRouter.post('/book/:slug', ah(async (req, res) => {
   const { u, st } = await agentBySlug(String(req.params.slug));
   const b = z.object({
     firstName: z.string().trim().min(1).max(80), lastName: z.string().trim().min(1).max(80), phone: z.string().trim().max(40).refine(validPhone, 'Enter a 10-digit phone number'), email: z.string().email().or(z.literal('')).optional(),
-    line: z.enum(LINES), slot: z.string().datetime(), note: z.string().max(500).optional(),
+    line: z.string().trim().min(1).max(40), slot: z.string().datetime(), note: z.string().max(500).optional(),
   }).parse(req.body);
   const slot = new Date(b.slot);
   const valid = (await freeSlots(u, st.timezone)).some((d) => d.slots.includes(slot.toISOString()));
   if (!valid) throw badRequest('That time was just taken. Please pick another slot.');
-  const digits = b.phone.replace(/\D/g, '').slice(-10);
+  // Match an existing lead (same phone or email) in this agency, otherwise create one owned by this agent.
+  const { lead } = await createOnce(u.agencyId, b.phone, b.email, async () => (await insertReturning(db, leads, {
+    agencyId: u.agencyId, firstName: b.firstName, lastName: b.lastName, phone: b.phone, email: b.email || null,
+    line: b.line, type: lineType(b.line), source: 'Booking link', agentId: u.id,
+  }))[0]);
   const result = await db.transaction(async (tx) => {
-    // Match an existing lead by phone in this agency, otherwise create one owned by this agent.
-    const [existing] = await tx.select().from(leads).where(and(eq(leads.agencyId, u.agencyId), sql`right(regexp_replace(${leads.phone}, '[^0-9]', ''), 10) = ${digits}`)).limit(1);
-    const lead = existing ?? (await insertReturning(tx, leads, {
-      agencyId: u.agencyId, firstName: b.firstName, lastName: b.lastName, phone: b.phone, email: b.email || null,
-      line: b.line, type: lineType(b.line), source: 'Booking link', agentId: u.id,
-    }))[0];
     const { when } = await bookLead(tx, { lead, agent: u, slot, tz: st.timezone, via: `through ${u.name}'s booking link`, note: b.note });
     return { lead, when };
   });
@@ -71,10 +70,18 @@ publicRouter.post('/quote', ah(async (req, res) => {
   const { a, info } = await publicAgency();
   const b = z.object({
     firstName: z.string().trim().min(1).max(80), lastName: z.string().trim().min(1).max(80), phone: z.string().trim().min(7).max(40),
-    email: z.string().trim().email().or(z.literal('')).optional(), line: z.enum(LINES), smsConsent: z.boolean(), website: z.string().max(0).optional(),
+    email: z.string().trim().email().or(z.literal('')).optional(), line: z.string().trim().min(1).max(40), smsConsent: z.boolean(), website: z.string().max(0).optional(),
   }).parse(req.body);
   if (b.phone.replace(/\D/g, '').length < 10) throw badRequest('Enter a 10-digit phone number');
-  const lead = await createLead(a.id, { firstName: b.firstName, lastName: b.lastName, phone: b.phone, email: b.email ?? '', line: b.line, source: 'Website Form', smsConsent: b.smsConsent });
+  let lead;
+  try {
+    lead = await createLead(a.id, { firstName: b.firstName, lastName: b.lastName, phone: b.phone, email: b.email ?? '', line: b.line, source: 'Website Form', smsConsent: b.smsConsent });
+  } catch (e) {
+    if (!(e instanceof DuplicateLeadError)) throw e;
+    // Already a lead: note the new request on it instead of making a second lead.
+    lead = e.lead;
+    await db.insert(notes).values({ leadId: lead.id, body: `Submitted the Get a quote form again (${b.line}) as ${b.firstName} ${b.lastName}${b.email ? ` · ${b.email}` : ''}.` });
+  }
   const when = new Date().toISOString();
   await db.insert(notes).values({ leadId: lead.id, body: b.smsConsent
     ? `Agreed to receive text messages on the Get a quote form (${when}, from ${req.ip ?? 'unknown'}):\n"${SMS_CONSENT.replace('{name}', info.name)}"`

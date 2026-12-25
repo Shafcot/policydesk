@@ -6,7 +6,7 @@ import { customers, leads, leadSources, notes, notifications, policies, sales, u
 import { sendTeamEmail } from '../services/mailer.js';
 import { env } from '../config.js';
 import { gte } from 'drizzle-orm';
-import { CARRIERS, LINES } from '../domain.js';
+import { CARRIERS, LINES, agencyLines, orderCarriers } from '../domain.js';
 import { getSettings } from '../services/rules.js';
 import { ah, badRequest } from '../lib/http.js';
 import type { AuthedRequest } from '../middleware/auth.js';
@@ -37,7 +37,7 @@ wonRouter.post('/:id/won', ah<AuthedRequest>(async (req, res) => {
   const lead = await getVisibleLead(req.user, String(req.params.id));
   const body = z.object({
     carrier: z.string().min(1).max(80),
-    line: z.enum(LINES),
+    line: z.string().trim().min(1).max(40),
     premium: z.number().positive().max(10_000_000, 'Premium looks too large'),
     policyNumber: z.string().min(1).max(60),
     effectiveDate: z.string().date(),
@@ -102,7 +102,7 @@ metaRouter.get('/lookups', ah<AuthedRequest>(async (req, res) => {
   const sources = await db.select().from(leadSources).where(eq(leadSources.agencyId, req.user.agencyId));
   // Webhook keys are secrets: only admins see them.
   const st = await getSettings(req.user.agencyId);
-  res.json({ sources: sources.map((x) => (req.user.role === 'admin' ? x : { ...x, webhookKey: null })), carriers: st.carriers.length ? st.carriers : CARRIERS, lines: LINES });
+  res.json({ sources: sources.map((x) => (req.user.role === 'admin' ? x : { ...x, webhookKey: null })), carriers: orderCarriers(st.carriers.length ? st.carriers : CARRIERS), lines: agencyLines(st.customLines), customLines: st.customLines ?? [] });
 }));
 metaRouter.post('/auto-moves', ah<AuthedRequest>(async (req, res) => {
   res.json({ moved: await runAutoMoves(req.user.agencyId) });

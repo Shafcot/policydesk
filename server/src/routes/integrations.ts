@@ -1,9 +1,9 @@
 // Signed-in endpoints for integrations: status, browser-calling token, recordings, push registration.
 import { Router } from 'express';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { calls, deviceTokens, leads, users, voicemails } from '../db/schema.js';
+import { calls, deviceTokens, leads, messages, users, voicemails } from '../db/schema.js';
 import { ah, badRequest, notFound } from '../lib/http.js';
 import { requireAdmin, type AuthedRequest } from '../middleware/auth.js';
 import { integrationStatus, cfg, enabled, rawSetting, sourceOf } from '../integrations/settings.js';
@@ -15,7 +15,7 @@ import { testRingCentralKeys } from '../integrations/ringcentral.js';
 import { testGhl } from '../integrations/ghl.js';
 import { cert, deleteApp, initializeApp } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
-import { signPath, verifyPath, readUnsubToken } from '../integrations/signed.js';
+import { signPath, verifyPath, readOpenToken, readUnsubToken } from '../integrations/signed.js';
 import { fetchRecording, voiceToken } from '../integrations/twilio.js';
 import { getVisibleLead } from '../services/scope.js';
 import { stopRuns } from '../services/automation.js';
@@ -89,6 +89,14 @@ mediaRouter.get('/media/voicemails/:id', ah(async (req, res) => {
   res.setHeader('cache-control', 'private, max-age=3600');
   res.send(Buffer.from(await r.arrayBuffer()));
 }));
+const PIXEL = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+/** Email open tracking: records the first open, always answers with a 1×1 transparent image. */
+mediaRouter.get('/api/public/o/:token.gif', ah(async (req, res) => {
+  const id = readOpenToken(String(req.params.token));
+  if (id) await db.update(messages).set({ openedAt: new Date() }).where(and(eq(messages.id, id), isNull(messages.openedAt))).catch(() => undefined);
+  res.set({ 'Content-Type': 'image/gif', 'Cache-Control': 'no-store, max-age=0' }).send(PIXEL);
+}));
+
 mediaRouter.get('/api/public/unsubscribe/:token', ah(async (req, res) => {
   const t = readUnsubToken(String(req.params.token));
   let leadId: string | null = null;

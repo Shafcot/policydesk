@@ -20,6 +20,7 @@ import { attachRecording } from './delivery.js';
 import { last10, toE164 } from './phone.js';
 import { cfg } from './settings.js';
 import { flagDeadNumber, isDeadNumber } from '../services/badleads.js';
+import { createOnce } from '../services/dedupe.js';
 import { insertReturning, rowsOf } from '../db/helpers.js';
 import { requireTwilioSignature, twilioClient, voiceResponse } from './twilio.js';
 
@@ -523,11 +524,16 @@ export async function missedText(agencyId: string, userId: string | null, from: 
   let lead = await leadByPhone(from, agencyId);
   if (lead?.optOut) return null;
   if (!lead) {
-    // Unknown caller → a lead, so the text, any reply and the voicemail live in one place.
+    // Unknown caller → a lead, so the text, any reply and the voicemail live in one place. Created once even when the
+    // missed call and its voicemail arrive together (both come here).
     // The agent they were trying to reach, else the next agent in the round robin (same turn order as other new leads).
-    const owner = agent?.role === 'agent' ? agent : (await assignmentPool({ agencyId, line: 'Auto' }, db, { bulk: true }))[0] ?? null;
-    [lead] = await insertReturning(db, leads, { agencyId, firstName: 'Caller', lastName: from.slice(-4), phone: from, line: 'Auto', type: 'personal', source: 'Inbound call', agentId: owner?.id ?? null });
-    await db.insert(notes).values({ leadId: lead.id, body: `Created from a missed call from ${from}. Update the name after you speak with them.${owner && owner !== agent ? ` Assigned to ${owner.name} (round robin).` : ''}` });
+    ({ lead } = await createOnce(agencyId, from, null, async () => {
+      const owner = agent?.role === 'agent' ? agent : (await assignmentPool({ agencyId, line: 'Auto' }, db, { bulk: true }))[0] ?? null;
+      const [made] = await insertReturning(db, leads, { agencyId, firstName: 'Caller', lastName: from.slice(-4), phone: from, line: 'Auto', type: 'personal', source: 'Inbound call', agentId: owner?.id ?? null });
+      await db.insert(notes).values({ leadId: made.id, body: `Created from a missed call from ${from}. Update the name after you speak with them.${owner && owner !== agent ? ` Assigned to ${owner.name} (round robin).` : ''}` });
+      return made;
+    }));
+    if (lead.optOut) return null;
   }
   const recent = await rowsOf(db, sql`select 1 from messages where lead_id = ${lead.id} and direction = 'out' and channel = 'sms' and automated = true and body like ${'%/book/%'} and created_at > now() - interval 12 hour limit 1`);
   if (recent.length) return null;

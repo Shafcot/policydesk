@@ -4,7 +4,7 @@ import { and, asc, desc, eq, gt, gte, like, lt, or, sql, type SQL } from 'drizzl
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { agencies, calls, customers, leads, leadSources, policies, sales, users } from '../db/schema.js';
-import { LINES, lineType, META_SOURCE, NOT_REACHED } from '../domain.js';
+import { LINES, lineType, META_SOURCE, NOT_REACHED, PERSONAL_LINES } from '../domain.js';
 import { enabled } from '../integrations/settings.js';
 import { ah, badRequest, notFound } from '../lib/http.js';
 import { isManager, type AuthedRequest } from '../middleware/auth.js';
@@ -58,7 +58,7 @@ bookRouter.get('/customers/:id', ah<AuthedRequest>(async (req, res) => {
   res.json({ ...c, agentName: agent?.name ?? null, history });
 }));
 
-const PolicyIn = z.object({ carrier: z.string().min(1), line: z.enum(LINES), premium: z.number().positive().max(10_000_000, 'Premium looks too large'), policyNumber: z.string().min(1), effectiveDate: z.string().date() });
+const PolicyIn = z.object({ carrier: z.string().min(1), line: z.string().trim().min(1).max(40), premium: z.number().positive().max(10_000_000, 'Premium looks too large'), policyNumber: z.string().min(1), effectiveDate: z.string().date() });
 
 bookRouter.post('/customers/:id/policies', ah<AuthedRequest>(async (req, res) => {
   const c = await db.query.customers.findFirst({ where: and(eq(customers.id, String(req.params.id)), custScope(req)) });
@@ -76,7 +76,7 @@ bookRouter.post('/customers/:id/policies', ah<AuthedRequest>(async (req, res) =>
 /** Edits a policy. Carrier, line and premium changes also update its sale in the ledger. */
 bookRouter.patch('/policies/:id', ah<AuthedRequest>(async (req, res) => {
   const b = z.object({
-    carrier: z.string().min(1).max(80).optional(), line: z.enum(LINES).optional(), premium: z.number().positive().max(10_000_000, 'Premium looks too large').optional(),
+    carrier: z.string().min(1).max(80).optional(), line: z.string().trim().min(1).max(40).optional(), premium: z.number().positive().max(10_000_000, 'Premium looks too large').optional(),
     policyNumber: z.string().min(1).max(60).optional(), effectiveDate: z.string().date().optional(), renewalDate: z.string().date().optional(),
     status: z.enum(['active', 'cancelled', 'lapsed']).optional(),
   }).parse(req.body);
@@ -225,21 +225,26 @@ bookRouter.get('/reports', ah<AuthedRequest>(async (req, res) => {
   const sWhere = and(eq(sales.agencyId, req.user.agencyId), gte(sales.soldAt, from), lt(sales.soldAt, until), ...(agentId ? [eq(sales.agentId, agentId)] : []));
   const lWhere = and(eq(leads.agencyId, req.user.agencyId), gte(leads.createdAt, from), lt(leads.createdAt, until), ...(agentId ? [eq(leads.agentId, agentId)] : []));
 
+  const custom = (await getSettings(req.user.agencyId)).customLines ?? [];
+  const personalLines = [...PERSONAL_LINES, ...custom.filter((c) => c.type === 'personal').map((c) => c.name)];
   const [byAgent, bySource, byCarrier, byMonth, leadsBySource, perfCalls, leadsByAgent, sources] = await Promise.all([
     db.select({ agentId: sales.agentId, total: sql<number>`cast(sum(${sales.premium}) as double)`, n: sql<number>`count(*)`,
-      personal: sql<number>`cast(coalesce(sum(case when ${sales.line} in ('Auto','Home','Renters','Life','Umbrella') then ${sales.premium} else 0 end),0) as double)`,
+      personal: sql<number>`cast(coalesce(sum(case when ${sales.line} in (${sql.join(personalLines.map((x) => sql`${x}`), sql`, `)}) then ${sales.premium} else 0 end),0) as double)`,
     }).from(sales).where(sWhere).groupBy(sales.agentId),
     db.select({ key: sales.source, total: sql<number>`cast(sum(${sales.premium}) as double)`, n: sql<number>`count(*)` }).from(sales).where(sWhere).groupBy(sales.source),
     db.select({ key: sales.carrier, total: sql<number>`cast(sum(${sales.premium}) as double)`, n: sql<number>`count(*)` }).from(sales).where(sWhere).groupBy(sales.carrier),
     // Sales in the window; bucketed into the agency's target months below (works on any MySQL, no time-zone tables needed).
     db.select({ soldAt: sales.soldAt, premium: sales.premium }).from(sales).where(sWhere),
-    db.select({ key: leads.source, n: sql<number>`count(*)`, bad: sql<number>`cast(coalesce(sum(case when ${leads.badReason} is not null then 1 else 0 end),0) as signed)`, won: sql<number>`cast(coalesce(sum(case when ${leads.stage} = 'won' then 1 else 0 end),0) as signed)` }).from(leads).where(lWhere).groupBy(leads.source),
+    db.select({ key: leads.source, n: sql<number>`count(*)`, bad: sql<number>`cast(coalesce(sum(case when ${leads.badReason} is not null then 1 else 0 end),0) as signed)`, won: sql<number>`cast(coalesce(sum(case when ${leads.stage} = 'won' then 1 else 0 end),0) as signed)`,
+      // Contacted: someone talked with them for 1 minute or more on at least one call.
+      contacted: sql<number>`cast(coalesce(sum(case when exists (select 1 from calls cc where cc.lead_id = ${sql.raw("`leads`.`id`")} and cc.duration_sec >= 60) then 1 else 0 end),0) as signed)` }).from(leads).where(lWhere).groupBy(leads.source),
     db.select({ userId: calls.userId, n: sql<number>`count(*)`,
       contacts: sql<number>`cast(coalesce(sum(case when ${calls.result} not in (${sql.join(NOT_REACHED.map((r) => sql`${r}`), sql`, `)}) then 1 else 0 end),0) as signed)`,
       quotes: sql<number>`cast(coalesce(sum(case when ${calls.result} = 'quoted' then 1 else 0 end),0) as signed)`,
       talk: sql<number>`cast(coalesce(sum(${calls.durationSec}),0) as signed)`,
     }).from(calls).innerJoin(leads, eq(calls.leadId, leads.id)).where(and(eq(leads.agencyId, req.user.agencyId), gte(calls.startedAt, from), lt(calls.startedAt, until), ...(agentId ? [eq(calls.userId, agentId)] : []))).groupBy(calls.userId),
-    db.select({ agentId: leads.agentId, n: sql<number>`count(*)`, won: sql<number>`cast(coalesce(sum(case when ${leads.stage} = 'won' then 1 else 0 end),0) as signed)` }).from(leads).where(lWhere).groupBy(leads.agentId),
+    db.select({ agentId: leads.agentId, n: sql<number>`count(*)`, won: sql<number>`cast(coalesce(sum(case when ${leads.stage} = 'won' then 1 else 0 end),0) as signed)`,
+      bad: sql<number>`cast(coalesce(sum(case when ${leads.badReason} is not null then 1 else 0 end),0) as signed)`, contacted: sql<number>`cast(coalesce(sum(case when exists (select 1 from calls cc where cc.lead_id = ${sql.raw("`leads`.`id`")} and cc.duration_sec >= 60) then 1 else 0 end),0) as signed)` }).from(leads).where(lWhere).groupBy(leads.agentId),
     db.select().from(leadSources).where(eq(leadSources.agencyId, req.user.agencyId)),
   ]);
   const team = await salesTeam(req.user.agencyId);
@@ -277,12 +282,14 @@ bookRouter.get('/reports', ah<AuthedRequest>(async (req, res) => {
       const leadsN = fromMeta ? metaCost.leads + metaCost.olderLeads : (l?.n ?? 0);
       const cost = fromMeta ? Math.round((metaCost.spend + metaCost.olderLeads * s.costPerLead) * 100) / 100 : leadsN * s.costPerLead;
       const cpl = fromMeta ? (leadsN ? Math.round((cost / leadsN) * 100) / 100 : 0) : s.costPerLead;
-      return { name: s.name, vendor: s.isVendor, costFrom: fromMeta ? 'meta' : 'source', leads: leadsN, badLeads: Number(l?.bad ?? 0), goodLeads: leadsN - Number(l?.bad ?? 0), costPerLead: cpl, cost, won: l?.won ?? 0, conversion: leadsN ? Math.round(((l?.won ?? 0) / leadsN) * 100) : 0, revenue: rev, roi: cost ? Math.round(((rev * ROI_SHARE - cost) / cost) * 100) : null };
+      return { name: s.name, vendor: s.isVendor, costFrom: fromMeta ? 'meta' : 'source', leads: leadsN, badLeads: Number(l?.bad ?? 0), goodLeads: leadsN - Number(l?.bad ?? 0), contacted: Number(l?.contacted ?? 0), contactedPct: leadsN ? Math.round((Number(l?.contacted ?? 0) / leadsN) * 100) : 0, costPerLead: cpl, cost, won: l?.won ?? 0, conversion: leadsN ? Math.round(((l?.won ?? 0) / leadsN) * 100) : 0, revenue: rev, roi: cost ? Math.round(((rev * ROI_SHARE - cost) / cost) * 100) : null };
     }),
     agents: scopedTeam.map((u) => {
       const s = byAgent.find((x) => x.agentId === u.id); const c = perfCalls.find((x) => x.userId === u.id); const l = leadsByAgent.find((x) => x.agentId === u.id);
       const premium = Number(s?.total ?? 0), personal = Number(s?.personal ?? 0);
-      return { id: u.id, name: u.name, premium, sold: s?.n ?? 0, personal, commercial: premium - personal, calls: c?.n ?? 0, contacts: c?.contacts ?? 0, quotes: c?.quotes ?? 0, talkSec: c?.talk ?? 0, avgCallSec: c?.n ? Math.round((c.talk ?? 0) / c.n) : 0, leads: l?.n ?? 0, conversion: l?.n ? Math.round((l.won / l.n) * 100) : 0 };
+      return { id: u.id, name: u.name, premium, sold: s?.n ?? 0, personal, commercial: premium - personal, calls: c?.n ?? 0, contacts: c?.contacts ?? 0, quotes: c?.quotes ?? 0, talkSec: c?.talk ?? 0, avgCallSec: c?.n ? Math.round((c.talk ?? 0) / c.n) : 0, leads: l?.n ?? 0, goodLeads: l ? l.n - Number(l.bad) : 0, contacted: Number(l?.contacted ?? 0),
+        // Lead conversion: won ÷ good leads (bad numbers, DNC etc. can never convert).
+        conversion: l && l.n - Number(l.bad) > 0 ? Math.round((l.won / (l.n - Number(l.bad))) * 100) : 0 };
     }),
   });
 }));

@@ -24,7 +24,11 @@ beforeAll(async () => {
 });
 afterAll(() => { for (const k of ['EMAIL_PROVIDER', 'EMAIL_FROM', 'EMAIL_FROM_NAME', 'EMAIL_REPLY_DOMAIN', 'SENDMAIL_PATH', 'EMAIL_INBOUND_DIR']) delete process.env[k]; });
 
-const decodeBody = (raw: string) => Buffer.from(raw.split('\r\n\r\n')[1].replace(/\s+/g, ''), 'base64').toString('utf8');
+// The plain-text body: the whole body, or the text/plain part of a text + HTML email.
+const decodeBody = (raw: string) => {
+  const part = raw.includes('multipart/alternative') ? raw.split('Content-Type: text/plain; charset=UTF-8')[1].split('\r\n\r\n')[1].split('\r\n--')[0] : raw.split('\r\n\r\n')[1];
+  return Buffer.from(part.replace(/\s+/g, ''), 'base64').toString('utf8');
+};
 
 describe('email through the hosting server', () => {
   it('builds a clean message: agent name, both reply addresses, UTF-8 subject and body', () => {

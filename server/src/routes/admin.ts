@@ -27,7 +27,7 @@ const Days = z.array(z.enum(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']));
 adminRouter.post('/users/invite', requireAdmin, ah<AuthedRequest>(async (req, res) => {
   const b = z.object({
     name: z.string().min(1).max(120), email: z.string().email(), role: z.enum(['admin', 'agent']).default('agent'),
-    lines: z.array(z.enum(LINES)).default([]), hoursStart: Hours.default('08:00'), hoursEnd: Hours.default('17:00'),
+    lines: z.array(z.string().trim().min(1).max(40)).default([]), hoursStart: Hours.default('08:00'), hoursEnd: Hours.default('17:00'),
     minCallsPerDay: z.number().int().min(0).default(50), maxCallsPerDay: z.number().int().min(0).default(100),
   }).parse(req.body);
   checkHoursAndLimits(b);
@@ -47,7 +47,7 @@ adminRouter.post('/users/invite', requireAdmin, ah<AuthedRequest>(async (req, re
 
 adminRouter.patch('/users/:id', ah<AuthedRequest>(async (req, res) => {
   const b = z.object({
-    name: z.string().min(1).max(120).optional(), email: z.string().trim().toLowerCase().email().max(200).optional(), role: z.enum(['admin', 'agent']).optional(), lines: z.array(z.enum(LINES)).optional(),
+    name: z.string().min(1).max(120).optional(), email: z.string().trim().toLowerCase().email().max(200).optional(), role: z.enum(['admin', 'agent']).optional(), lines: z.array(z.string().trim().min(1).max(40)).optional(),
     hoursStart: Hours.optional(), hoursEnd: Hours.optional(), daysOff: Days.optional(),
     minCallsPerDay: z.number().int().min(0).optional(), maxCallsPerDay: z.number().int().min(0).optional(), monthlyTarget: z.number().min(0).optional(),
     calendarEmail: z.string().email().or(z.literal('')).nullable().optional().transform((v) => (v === '' ? null : v)),
@@ -123,10 +123,12 @@ const SettingsPatch = z.object({
   agentTargetsVisible: z.boolean(),
   targetStartDay: z.number().int().min(1).max(28),
   carriers: z.array(z.string().trim().min(1).max(80)).max(200).transform((a) => [...new Set(a)]),
+  customLines: z.array(z.object({ name: z.string().trim().min(1).max(40), type: z.enum(['personal', 'commercial']) })).max(50)
+    .transform((a) => a.filter((x, i) => a.findIndex((y) => y.name.toLowerCase() === x.name.toLowerCase()) === i)),
   callScripts: z.record(z.string().max(40), z.object({
     opening: z.string().max(3000),
     objections: z.array(z.object({ q: z.string().trim().min(1).max(200), a: z.string().trim().min(1).max(2000) })).max(30),
-  })).refine((r) => Object.keys(r).every((k) => k === '*' || (LINES as readonly string[]).includes(k)), 'Scripts are per line of insurance'),
+  })),
   phoneMenu: z.object({
     enabled: z.boolean(),
     mainNumber: z.string().max(20).transform((v) => (v ? toE164(v) ?? '' : '')),

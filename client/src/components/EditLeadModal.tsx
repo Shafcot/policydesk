@@ -2,13 +2,14 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
-import { LINES, type Lead } from '../lib/domain';
-import { useLookups, useTeam } from '../lib/hooks';
+import { type Lead } from '../lib/domain';
+import { useLookups, useTeam, useLines } from '../lib/hooks';
 import { useToast } from '../lib/toast';
 import { useMe } from '../lib/auth';
 import { Modal } from './ui';
 
 export function EditLeadModal({ lead, onClose }: { lead: Lead; onClose: () => void }) {
+  const lines = useLines();
   const qc = useQueryClient();
   const toast = useToast();
   const lookups = useLookups();
@@ -39,7 +40,7 @@ export function EditLeadModal({ lead, onClose }: { lead: Lead; onClose: () => vo
         <div className="field"><label htmlFor="el-last">Last name</label><input id="el-last" className="input" value={f.lastName} onChange={set('lastName')} /></div>
         <div className="field"><label htmlFor="el-phone">Phone</label><input id="el-phone" className="input" type="tel" value={f.phone} onChange={set('phone')} /></div>
         <div className="field"><label htmlFor="el-email">Email</label><input id="el-email" className="input" type="email" value={f.email} onChange={set('email')} /></div>
-        <div className="field"><label htmlFor="el-line">Line of insurance</label><select id="el-line" className="input" value={f.line} onChange={set('line')}>{LINES.map((x) => <option key={x}>{x}</option>)}</select></div>
+        <div className="field"><label htmlFor="el-line">Line of insurance</label><select id="el-line" className="input" value={f.line} onChange={set('line')}>{lines.map((x) => <option key={x}>{x}</option>)}</select></div>
         <div className="field"><label htmlFor="el-source">Source</label><select id="el-source" className="input" value={f.source} onChange={set('source')}>{sources.map((x) => <option key={x}>{x}</option>)}</select></div>
         <div className="field"><label htmlFor="el-agent">Agent</label><select id="el-agent" className="input" value={f.agentId} onChange={set('agentId')}>
           {(isSuperAdmin || !lead.agentId) && <option value="" disabled={!isSuperAdmin}>Unassigned</option>}

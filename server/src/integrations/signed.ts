@@ -23,3 +23,7 @@ export function readUnsubToken(t: string): { kind: 'lead' | 'customer'; id: stri
   if (!kind || !id || !s) return null;
   return unsubToken(kind, id) === t ? { kind, id } : null;
 }
+
+/** Email open-tracking image: /api/public/o/<messageId>.<sig>.gif */
+export const openToken = (messageId: string) => `${messageId}.${sig(`open:${messageId}`).slice(0, 16)}`;
+export const readOpenToken = (t: string) => { const [id, s] = t.split('.'); return id && s && openToken(id) === t ? id : null; };

@@ -2,14 +2,15 @@
 // phone menu (main number) + missed-call text, and AI texting.
 import { useState } from 'react';
 import { LINES } from '../lib/domain';
-import { useTeam, type CallScript } from '../lib/hooks';
+import { useTeam, type CallScript, useLines } from '../lib/hooks';
 import { Icon } from './Icon';
 import { prettyNumber, useNumbers } from './NumberPicker';
 
+export type CustomLine = { name: string; type: 'personal' | 'commercial' };
 export type PhoneMenuOption = { digit: string; label: string; userIds: string[] };
 export type PhoneMenu = { enabled: boolean; mainNumber: string; allNumbers?: boolean; greeting: string; options: PhoneMenuOption[]; holdMessage?: string; defaultUserIds: string[]; afterHoursMessage: string };
 export type ExtraSettings = {
-  agentTargetsVisible: boolean; targetStartDay: number; carriers: string[]; callScripts: Record<string, CallScript>;
+  agentTargetsVisible: boolean; targetStartDay: number; carriers: string[]; customLines: CustomLine[]; callScripts: Record<string, CallScript>;
   phoneMenu: PhoneMenu; missedCallText: string; missedCallTextOn: boolean; aiConversations: boolean; aiMaxTurns: number; screeningQuestions: string[];
 };
 type Props<K extends keyof ExtraSettings> = { s: Pick<ExtraSettings, K>; set: <T extends K>(k: T, v: ExtraSettings[T]) => void };
@@ -34,7 +35,8 @@ export function TargetSettings({ s, set }: Props<'targetStartDay' | 'agentTarget
 }
 
 export function ScriptSettings({ s, set }: Props<'callScripts'>) {
-  const keys = ['*', ...LINES];
+  const lines = useLines();
+  const keys = ['*', ...lines];
   const [line, setLine] = useState<string>('*');
   const cur: CallScript = s.callScripts[line] ?? { opening: '', objections: [] };
   const put = (v: CallScript | null) => { const next = { ...s.callScripts }; if (v) next[line] = v; else delete next[line]; set('callScripts', next); };
@@ -72,6 +74,28 @@ export function CarrierSettings({ s, set, fallback }: Props<'carriers'> & { fall
       <div className="row"><textarea className="input" rows={2} style={{ flex: 1 }} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. Progressive, Travelers, Safeco" aria-label="Add carriers" />
         <button className="btn" disabled={!text.trim()} onClick={add}><Icon name="plus" className="sm" />Add</button></div>
       {!s.carriers.length && <p className="help">Showing the starter list. Your changes replace it.</p>}
+    </>
+  );
+}
+
+/** Lines of insurance the agency adds on top of the built-in ones; they show everywhere a line is picked. */
+export function LineSettings({ s, set }: Props<'customLines'>) {
+  const list = s.customLines ?? [];
+  const [name, setName] = useState('');
+  const [type, setType] = useState<'personal' | 'commercial'>('personal');
+  const taken = (n: string) => [...LINES, ...list.map((l) => l.name)].some((x) => x.toLowerCase() === n.trim().toLowerCase());
+  const add = () => { const n = name.trim(); if (n && !taken(n)) { set('customLines', [...list, { name: n, type }]); setName(''); } };
+  return (
+    <>
+      <h2 style={{ marginTop: 24 }}>Lines of insurance</h2>
+      <p className="help">Built in: {LINES.join(', ')}. Add more here and they show wherever a line is picked (leads, policies, sales, campaigns).</p>
+      {list.length > 0 && <div className="chips">{list.map((l) => <span className="chip on" key={l.name}>{l.name}<small className="muted" style={{ marginLeft: 4 }}>{l.type === 'commercial' ? 'Commercial' : 'Personal'}</small><button className="chip-x" onClick={() => set('customLines', list.filter((x) => x.name !== l.name))} aria-label={`Remove ${l.name}`}>×</button></span>)}</div>}
+      <div className="row" style={{ flexWrap: 'nowrap' }}>
+        <input className="input" style={{ flex: 1, minWidth: 0 }} maxLength={40} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} placeholder="e.g. RV, Flood, Pet" aria-label="New line of insurance" />
+        <select className="input" style={{ width: 150, flex: 'none' }} value={type} onChange={(e) => setType(e.target.value as 'personal' | 'commercial')} aria-label="Personal or commercial"><option value="personal">Personal</option><option value="commercial">Commercial</option></select>
+        <button className="btn" style={{ flex: 'none' }} disabled={!name.trim() || taken(name)} onClick={add}><Icon name="plus" className="sm" />Add line</button>
+      </div>
+      {name.trim() && taken(name) && <p className="help">That line already exists.</p>}
     </>
   );
 }

@@ -261,6 +261,7 @@ details.transcript summary{cursor:pointer;font-size:12.5px;font-weight:600;color
 .bubble.out{align-self:flex-end;background:var(--brand);color:var(--on-brand);border-bottom-right-radius:4px}
 .bubble.in{align-self:flex-start;background:var(--surface);border:1px solid var(--line);border-bottom-left-radius:4px}
 .bubble small{display:block;opacity:.7;font-size:11px;margin-top:3px}
+.ticks{white-space:nowrap}.ticks.seen{color:#7fd3ff;font-weight:700;opacity:1}.bubble.in .ticks.seen,.lead-msgs .ticks.seen{color:var(--brand,#2b6cff)}.ticks.fail{color:#ffd1d1;font-weight:600}
 .bubble.email{max-width:92%}
 .bubble .subj{font-weight:700;display:block;margin-bottom:3px}
 .composer{display:grid;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px}
