@@ -38,12 +38,12 @@ describe('no duplicate leads', () => {
     expect(again.status).toBe(409);
     expect(again.body.code).toBe(`duplicate:${first.body.id}`);
     expect(await byPhone(phone)).toHaveLength(1);
-    // Same email, different phone: also the same person.
+    // Same email, different phone (a spouse, a placeholder email): two people.
     const email = `dup${Date.now()}@example.com`;
     const a = await admin.post('/api/leads', { firstName: 'Em', lastName: 'One', phone: freshPhone(), email, line: 'Auto', source: 'Walk-in' });
     const b = await admin.post('/api/leads', { firstName: 'Em', lastName: 'Two', phone: freshPhone(), email: email.toUpperCase(), line: 'Auto', source: 'Walk-in' });
     expect(a.status).toBe(201);
-    expect(b.status).toBe(409);
+    expect(b.status).toBe(201);
   });
 
   it('two vendor webhooks for the same person at the same moment make one lead', async () => {
