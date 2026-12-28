@@ -317,19 +317,6 @@ numbersRouter.post('/admin/numbers/elsewhere/move', requireAdmin, ah<AuthedReque
   res.json({ ok: true, number: moved.phoneNumber, sid: moved.sid });
 }));
 
-/** Read-only: Twilio's own usage records (what the bill is made of), per month or per day, by category. */
-numbersRouter.get('/admin/twilio/usage', requireAdmin, ah<AuthedRequest>(async (req, res) => {
-  if (!twilioRest()) throw badRequest('Twilio is not connected');
-  const f = z.object({ start: z.string().date(), end: z.string().date(), by: z.enum(['monthly', 'daily']).default('monthly'), category: z.string().max(60).optional() }).parse(req.query);
-  const c = twilioClient().usage.records;
-  const opts = { startDate: new Date(`${f.start}T00:00:00Z`), endDate: new Date(`${f.end}T00:00:00Z`), ...(f.category ? { category: f.category as never } : {}), limit: 5000 };
-  const rows = await (f.by === 'daily' ? c.daily.list(opts) : c.monthly.list(opts));
-  res.json(rows.filter((r) => Number(r.price) !== 0 || Number(r.count) !== 0).map((r) => ({
-    category: r.category, description: r.description, start: r.startDate, end: r.endDate,
-    count: Number(r.count), countUnit: r.countUnit, usage: Number(r.usage), usageUnit: r.usageUnit, price: Number(r.price), priceUnit: r.priceUnit,
-  })));
-}));
-
 /** Trust Hub: what's registered, read-only. */
 numbersRouter.get('/admin/trust', requireAdmin, ah<AuthedRequest>(async (req, res) => {
   if (!twilioRest()) throw badRequest('Twilio is not connected');
