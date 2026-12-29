@@ -115,6 +115,8 @@ export const leads = mysqlTable('leads', {
   lastCallById: uuid('last_call_by_id').references(() => users.id, { onDelete: 'set null' }),
   followUpAt: ts('follow_up_at'),
   callbackRequested: boolean('callback_requested').notNull().default(false),
+  /** Created from a call the person made to the agency (missed, or answered and saved as a lead). Never goes in the Power Dialer. */
+  fromInbound: boolean('from_inbound').notNull().default(false),
   quotePremium: money('quote_premium'),
   optOut: boolean('opt_out').notNull().default(false),
   /** Text consent from the Get a quote form: false = they did not agree, so no texts; null = not asked (older leads, other sources). */

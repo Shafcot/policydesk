@@ -77,6 +77,7 @@ const EXTRA_COLUMNS: [table: string, column: string, ddl: string][] = [
   ['messages', 'opened_at', 'datetime(3) NULL'],
   ['automations', 'owner_id', 'varchar(36) NULL'],
   ['campaigns', 'owner_id', 'varchar(36) NULL'],
+  ['leads', 'from_inbound', 'tinyint(1) NOT NULL DEFAULT 0'],
 ];
 
 /** Indexes added after the last migration file (same reason as EXTRA_COLUMNS). */

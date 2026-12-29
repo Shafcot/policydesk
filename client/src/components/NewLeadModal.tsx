@@ -9,7 +9,7 @@ import { Modal } from './ui';
 
 type Initial = Partial<{ firstName: string; lastName: string; phone: string; email: string; company: string; line: string; source: string }>;
 /** `assignToMe` keeps the lead with the person creating it (dial pad), instead of auto-assignment. */
-export function NewLeadModal({ onClose, initial, assignToMe, onCreated, note }: { onClose: () => void; initial?: Initial; assignToMe?: boolean; onCreated?: (l: Lead) => void; note?: string }) {
+export function NewLeadModal({ onClose, initial, assignToMe, fromInbound, onCreated, note }: { onClose: () => void; initial?: Initial; assignToMe?: boolean; fromInbound?: boolean; onCreated?: (l: Lead) => void; note?: string }) {
   const lines = useLines();
   const qc = useQueryClient();
   const toast = useToast();
@@ -20,7 +20,7 @@ export function NewLeadModal({ onClose, initial, assignToMe, onCreated, note }: 
   const [err, setErr] = useState('');
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const save = useMutation({
-    mutationFn: () => api<Lead>('/leads', { method: 'POST', json: { ...f, source: f.source || 'Manual', ...(assignToMe && !f.agentId ? { assignToMe: true } : {}) } }),
+    mutationFn: () => api<Lead>('/leads', { method: 'POST', json: { ...f, source: f.source || 'Manual', ...(assignToMe && !f.agentId ? { assignToMe: true } : {}), ...(fromInbound ? { fromInbound: true } : {}) } }),
     onSuccess: (l) => {
       qc.invalidateQueries({ queryKey: ['leads'] }); qc.invalidateQueries({ queryKey: ['dashboard'] }); qc.invalidateQueries({ queryKey: ['notifications'] });
       toast(f.agentId ? `${l.firstName} ${l.lastName} added and assigned.` : assignToMe ? `${l.firstName} ${l.lastName} added to your leads.` : `${l.firstName} ${l.lastName} added${l.agentId ? ' and assigned' : '. No agent matched, so it is waiting in intake'}.`, 'users');
