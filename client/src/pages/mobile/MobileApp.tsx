@@ -100,11 +100,10 @@ const TABS = [['/app', 'home', 'Home'], ['/app/leads', 'users', 'Leads'], ['/app
 
 function MTabs() {
   const c = useCalls();
-  const { isCare } = useMe();
   const live = !!c.active && c.active.state !== 'ended';
   return (
     <nav className="m-tabs" aria-label="Sections">
-      {TABS.filter(([to]) => !isCare || to !== '/app/leads').map(([to, icon, label]) => (
+      {TABS.map(([to, icon, label]) => (
         <NavLink key={to} to={to} end={to === '/app'} className={({ isActive }) => (isActive ? 'on' : '')}>
           <span className="m-tab-ic"><Icon name={icon} />{to === '/app/dialer' && live && <i className="m-live" />}</span><span>{label}</span>
         </NavLink>
@@ -166,10 +165,10 @@ function MHome() {
         <div><b className="num">{c.queueTotal.toLocaleString()}</b><small>In your queue</small></div>
         <div><b className="num">{today.filter((a) => a.status === 'scheduled').length}</b><small>Appointments today</small></div>
       </div>
-      {!me.care && <><button className="btn accent lg m-wide" onClick={() => { if (!c.auto) c.setAuto(true); navigate('/app/dialer'); }} disabled={!c.queue.length && !c.auto}>
+      <button className="btn accent lg m-wide" onClick={() => { if (!c.auto) c.setAuto(true); navigate('/app/dialer'); }} disabled={!c.queue.length && !c.auto}>
         <Icon name="play" className="sm fill" />{c.auto ? 'Back to the dialer' : `Start dialing · ${c.queueTotal.toLocaleString()} in queue`}
       </button>
-      <button className="btn lg m-wide" onClick={() => navigate('/app/leads')}><Icon name="search" className="sm" />Find a lead</button></>}
+      <button className="btn lg m-wide" onClick={() => navigate('/app/leads')}><Icon name="search" className="sm" />Find a lead</button>
       <section className="panel">
         <div className="panel-h"><h3>Today’s appointments</h3><button className="btn sm ghost" onClick={() => navigate('/app/calendar')}>Calendar</button></div>
         <div className="m-list">
@@ -259,13 +258,11 @@ function MDialer() {
       {!a ? (
         <section className="panel m-dial-idle">
           <div className="ring"><Icon name="phone" /></div>
-          {me.care ? <><h2>Customer care</h2><p className="muted">Incoming calls ring here. Use the dial pad to call a customer.</p></> : <>
           <h2>{c.auto ? (c.nextIn != null ? `Next call in ${c.nextIn}s` : 'Loading next lead…') : 'Power dialer'}</h2>
           <p className="muted">Bliss calls your queue one lead after another. After each call, tap what happened and the next call starts on its own.</p>
           {c.auto
             ? <div className="m-btns">{c.nextIn != null && <button className="btn accent lg" onClick={c.callNextNow}><Icon name="phone" className="sm" />Call now</button>}<button className="btn lg" onClick={() => c.setAuto(false)}><Icon name="pause" className="sm" />Pause</button></div>
             : <button className="btn accent lg m-wide" disabled={!c.queue.length} onClick={() => c.setAuto(true)}><Icon name="play" className="sm fill" />Start dialing · {c.queueTotal.toLocaleString()} in queue</button>}
-          </>}
           <button className="btn m-wide" onClick={() => { setPadErr(''); setPad(true); }}><Icon name="grid" className="sm" />Dial pad</button>
           <small className="muted">{dash.data?.callsToday ?? 0} {(dash.data?.callsToday ?? 0) === 1 ? 'call' : 'calls'} today · goal {me.minCallsPerDay}–{me.maxCallsPerDay}</small>
           {c.voiceReady && <small className="help">Calling from {me.twilioNumber ? pretty(me.twilioNumber) : 'the agency’s main number'}</small>}
