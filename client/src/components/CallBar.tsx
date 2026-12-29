@@ -95,7 +95,7 @@ export function TransferModal({ onClose, initial = 'warm' }: { onClose: () => vo
   const [mode, setMode] = useState<'warm' | 'blind' | 'add'>(initial);
   const verb = mode === 'add' ? 'Add' : 'Transfer';
   const [number, setNumber] = useState('');
-  const t = useQuery({ queryKey: ['transfer-targets'], queryFn: () => api<{ users: { id: string; name: string; role: string; status: string }[]; contacts: { id: string; name: string; phone: string }[] }>('/calls/transfer-targets') });
+  const t = useQuery({ queryKey: ['transfer-targets'], queryFn: () => api<{ users: { id: string; name: string; role: string; status: string; care?: boolean }[]; contacts: { id: string; name: string; phone: string }[] }>('/calls/transfer-targets') });
   const go = async (target: { userId?: string; number?: string }) => { await c.transfer(mode, target); onClose(); };
   const order = { available: 0, oncall: 1, offline: 2 } as Record<string, number>;
   return (
@@ -107,7 +107,7 @@ export function TransferModal({ onClose, initial = 'warm' }: { onClose: () => vo
       </div>
       <div className="eyebrow">Team</div>
       <div className="list">{(t.data?.users ?? []).slice().sort((x, y) => (order[x.status] ?? 3) - (order[y.status] ?? 3)).map((u) => (
-        <div className="li" key={u.id}><span className={`dot ${u.status}`} /><div className="grow"><b>{u.name}</b><small>{u.role === 'admin' ? 'Super Admin' : 'Agent'} · {{ available: 'Available', oncall: 'On a call', offline: 'Offline' }[u.status]}</small></div>
+        <div className="li" key={u.id}><span className={`dot ${u.status}`} /><div className="grow"><b>{u.name}</b><small>{u.role === 'admin' ? 'Super Admin' : 'Agent'} · {u.care && u.status === 'available' ? 'Customer care' : { available: 'Available', oncall: 'On a call', offline: 'Offline' }[u.status]}</small></div>
           <button className="btn sm" disabled={u.status === 'offline'} onClick={() => go({ userId: u.id })}>{verb}</button></div>
       ))}{t.data && !t.data.users.length && <p className="muted">No teammates yet.</p>}</div>
       {(t.data?.contacts.length ?? 0) > 0 && <><div className="eyebrow">Saved contacts</div><div className="list">{t.data!.contacts.map((x) => (
