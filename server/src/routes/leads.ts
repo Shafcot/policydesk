@@ -98,6 +98,8 @@ const NewLead = z.object({
   source: z.string().min(1).max(80),
   /** Dial pad: the person who just called this number keeps the lead instead of auto-assignment. */
   assignToMe: z.boolean().optional(),
+  /** Saved from an inbound call the agent just had: kept out of the Power Dialer. */
+  fromInbound: z.boolean().optional(),
   /** Add Lead form: assign to this teammate instead of the agency's auto-assignment rule. */
   agentId: z.string().uuid().optional().or(z.literal('')),
 });
@@ -137,6 +139,7 @@ async function insertNewLead(agencyId: string, body: z.infer<typeof NewLead> & {
     agencyId, firstName: body.firstName, lastName: body.lastName, phone: body.phone, email: body.email || null,
     company: body.company || null, line: body.line, type: lineType(body.line, (await getSettings(agencyId)).customLines), source: body.source,
     agentId: agent?.id ?? null, ...(quiet ? {} : { automation: 'New-lead drip' }), ...(body.smsConsent !== undefined ? { smsConsent: body.smsConsent } : {}),
+    ...(body.fromInbound ? { fromInbound: true } : {}),
   });
   await db.insert(notes).values({ leadId: lead.id, body: `Lead received from ${body.source}. Requested ${body.line} quote.` });
   const name = `${lead.firstName} ${lead.lastName}`;
@@ -336,6 +339,8 @@ leadsRouter.get('/queue/mine', ah<AuthedRequest>(async (req, res) => {
   // Skip leads someone is on a call with, or that anyone (the user included) called in the last 15 minutes, and
   // booked leads (an upcoming appointment; they come back if it's cancelled, a no-show, or once its time comes).
   const base = and(viewScope(req.user), ...(mine ? [eq(leads.agentId, me)] : []), isNull(leads.badReason), sql`${leads.phone} <> ''`,
+    // People who called in (missed callers, or callers saved as a lead after talking) never go in the Power Dialer.
+    eq(leads.fromInbound, false), sql`${leads.source} <> 'Inbound call'`,
     or(isNull(leads.lockedById), eq(leads.lockedById, me)), or(isNull(leads.lastAttemptAt), lt(leads.lastAttemptAt, recent)),
     sql`not exists (select 1 from ${appointments} ap where ap.lead_id = ${leads.id} and ap.status = 'scheduled' and ap.starts_at > now())`);
   // Within each group: the user's own leads first, then unassigned ones, then teammates'.

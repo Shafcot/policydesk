@@ -529,7 +529,7 @@ export async function missedText(agencyId: string, userId: string | null, from: 
     // The agent they were trying to reach, else the next agent in the round robin (same turn order as other new leads).
     ({ lead } = await createOnce(agencyId, from, null, async () => {
       const owner = agent?.role === 'agent' ? agent : (await assignmentPool({ agencyId, line: 'Auto' }, db, { bulk: true }))[0] ?? null;
-      const [made] = await insertReturning(db, leads, { agencyId, firstName: 'Caller', lastName: from.slice(-4), phone: from, line: 'Auto', type: 'personal', source: 'Inbound call', agentId: owner?.id ?? null });
+      const [made] = await insertReturning(db, leads, { agencyId, firstName: 'Caller', lastName: from.slice(-4), phone: from, line: 'Auto', type: 'personal', source: 'Inbound call', agentId: owner?.id ?? null, fromInbound: true });
       await db.insert(notes).values({ leadId: made.id, body: `Created from a missed call from ${from}. Update the name after you speak with them.${owner && owner !== agent ? ` Assigned to ${owner.name} (round robin).` : ''}` });
       return made;
     }));

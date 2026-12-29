@@ -179,7 +179,7 @@ export function Dialer() {
           : <DialPad busy={padBusy} error={padErr} onCall={(n) => void dial(n)} onCallLead={(l) => void c.callLead(l)} callingFrom={c.voiceReady ? me.twilioNumber ?? null : undefined} />}
         {!c.voiceReady && <p className="help" style={{ textAlign: 'center', marginTop: 8 }}>Browser calling isn’t connected yet. You’ll dial from your own phone and the call is timed here.</p>}
       </Modal>}
-      {saveLead && a && <NewLeadModal initial={{ phone: pretty(a.number) }} assignToMe note="The lead is added to your leads. Then pick the call result to log this call."
+      {saveLead && a && <NewLeadModal initial={{ phone: pretty(a.number) }} assignToMe fromInbound={a.direction === 'in'} note={a.direction === 'in' ? 'The lead is added to your leads (callers who rang in stay out of the Power Dialer). Then pick the call result, or mark it Current Customer or Others.' : 'The lead is added to your leads. Then pick the call result to log this call.'}
         onClose={() => setSaveLead(false)} onCreated={(l) => { setSaveLead(false); c.attachLead(l); }} />}
       {c.won && <WonModal lead={c.won} renewal={c.wonRenewal} onClose={c.clearWon} />}
     </>
