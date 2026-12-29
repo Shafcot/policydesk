@@ -50,7 +50,16 @@ export function ImportLeads({ onClose }: { onClose: () => void }) {
   const mapped = useMemo(() => rows.map((r) => Object.fromEntries((Object.entries(map) as [Field, number][]).map(([k, i]) => [k, (r[i] ?? '').trim()]))), [rows, map]);
   const ok = map.phone !== undefined && (map.firstName !== undefined || map.name !== undefined);
   const run = useMutation({
-    mutationFn: () => api<{ imported: number; duplicates: number; updated?: number; skipped: { row: number; reason: string }[] }>('/leads/import', { method: 'POST', json: { rows: mapped, defaultSource: source, runAutomations, fillExisting } }),
+    // Big files go in parts so no single upload is too large; the results are added up.
+    mutationFn: async () => {
+      type R = { imported: number; duplicates: number; updated?: number; skipped: { row: number; reason: string }[] };
+      const total: R = { imported: 0, duplicates: 0, updated: 0, skipped: [] };
+      for (let i = 0; i < mapped.length; i += 1000) {
+        const r = await api<R>('/leads/import', { method: 'POST', json: { rows: mapped.slice(i, i + 1000), offset: i, defaultSource: source, runAutomations, fillExisting } });
+        total.imported += r.imported; total.duplicates += r.duplicates; total.updated = (total.updated ?? 0) + (r.updated ?? 0); total.skipped.push(...r.skipped);
+      }
+      return total;
+    },
     onSuccess: (r) => { setResult(r); ['leads', 'lead', 'dashboard'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); toast(`Imported ${r.imported} leads`, 'upload'); },
     onError: (e) => toast(e instanceof ApiError ? e.message : 'Import failed', 'alert'),
   });
