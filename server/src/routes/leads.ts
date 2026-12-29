@@ -368,14 +368,18 @@ leadsRouter.get('/queue/mine', ah<AuthedRequest>(async (req, res) => {
  * Duplicates (same phone as an existing lead) are skipped and reported. Imported leads don't start automations unless asked.
  */
 leadsRouter.post('/import', ah<AuthedRequest>(async (req, res) => {
+  // Cells longer than a field allows are cut to fit rather than rejecting the whole file.
+  const cut = (n: number) => z.preprocess((v) => (v == null ? undefined : String(v)), z.string().optional()).transform((v) => v?.slice(0, n));
   const Row = z.object({
-    firstName: z.string().max(80).optional(), lastName: z.string().max(80).optional(), name: z.string().max(160).optional(),
-    phone: z.string().max(40).optional(), email: z.string().max(200).optional(), company: z.string().max(160).optional(),
-    line: z.string().max(40).optional(), source: z.string().max(80).optional(), stage: z.string().max(40).optional(),
-    agentEmail: z.string().max(200).optional(), notes: z.string().max(5000).optional(), createdAt: z.string().max(40).optional(),
-    address: z.string().max(200).optional(), city: z.string().max(100).optional(), state: z.string().max(40).optional(), zip: z.string().max(20).optional(),
+    firstName: cut(80), lastName: cut(80), name: cut(160),
+    phone: cut(40), email: cut(200), company: cut(160),
+    line: cut(40), source: cut(80), stage: cut(40),
+    agentEmail: cut(200), notes: cut(5000), createdAt: cut(40),
+    address: cut(200), city: cut(100), state: cut(40), zip: cut(20),
   });
-  const b = z.object({ rows: z.array(Row).min(1).max(10000), defaultSource: z.string().min(1).max(80), autoAssign: z.boolean().default(true), runAutomations: z.boolean().default(false),
+  const b = z.object({ rows: z.array(Row).min(1).max(10000), defaultSource: cut(80).transform((v) => v?.trim() || 'Spreadsheet import'), autoAssign: z.boolean().default(true), runAutomations: z.boolean().default(false),
+    /** Row number of this batch's first row in the file, when a big file is sent in parts (for the skipped-rows report). */
+    offset: z.number().int().min(0).default(0),
     /** Keep rows that have no phone number (e.g. email-only leads from an old CRM). They can't be called until a number is added. */
     allowNoPhone: z.boolean().default(false),
     /** A row whose lead is already in Bliss fills in that lead's empty details (address, city, state, ZIP, email, company). Nothing filled in is overwritten. */
@@ -399,7 +403,7 @@ leadsRouter.post('/import', ah<AuthedRequest>(async (req, res) => {
   // Validate and map every row first, then write in bulk (large migrations send thousands of rows).
   const ready: { lead: typeof leads.$inferInsert; note: string }[] = [];
   for (const [i, r] of b.rows.entries()) {
-    const rowNo = i + 2; // header is row 1
+    const rowNo = i + 2 + b.offset; // header is row 1
     const [first, ...rest] = (r.name ?? '').trim().split(/\s+/);
     const firstName = (r.firstName || first || '').trim(), lastName = (r.lastName || rest.join(' ') || '').trim();
     const phone = (r.phone ?? '').trim();
