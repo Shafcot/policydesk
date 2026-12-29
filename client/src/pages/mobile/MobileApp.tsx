@@ -84,13 +84,13 @@ function StatusPicker() {
   const { setUser } = useAuth();
   const toast = useToast();
   const status = useMutation({
-    mutationFn: (s: AgentStatus) => api<User>('/users/me/status', { method: 'PATCH', json: { status: s } }),
-    onSuccess: (u) => { setUser({ ...me, ...u }); toast(`Status: ${{ available: 'Available', oncall: 'On call', offline: 'Offline' }[u.status]}`); },
+    mutationFn: (s: AgentStatus | 'care') => api<User>('/users/me/status', { method: 'PATCH', json: s === 'care' ? { status: s } : { status: s, care: false } }),
+    onSuccess: (u) => { setUser({ ...me, ...u }); toast(`Status: ${u.care && u.status !== 'offline' ? 'Customer care · no new leads' : { available: 'Available', oncall: 'On call', offline: 'Offline' }[u.status]}`); },
   });
   return (
     <label className="status-sel m-status"><span className={`dot ${me.status}`} />
-      <select value={me.status} onChange={(e) => status.mutate(e.target.value as AgentStatus)} aria-label="Status">
-        <option value="available">Available</option><option value="oncall">On call</option><option value="offline">Offline</option>
+      <select value={me.care && me.status === 'available' ? 'care' : me.status} onChange={(e) => status.mutate(e.target.value as AgentStatus | 'care')} aria-label="Status">
+        <option value="available">Available</option><option value="care">Customer care</option><option value="oncall">On call</option><option value="offline">Offline</option>
       </select>
     </label>
   );
@@ -100,10 +100,11 @@ const TABS = [['/app', 'home', 'Home'], ['/app/leads', 'users', 'Leads'], ['/app
 
 function MTabs() {
   const c = useCalls();
+  const { isCare } = useMe();
   const live = !!c.active && c.active.state !== 'ended';
   return (
     <nav className="m-tabs" aria-label="Sections">
-      {TABS.map(([to, icon, label]) => (
+      {TABS.filter(([to]) => !isCare || to !== '/app/leads').map(([to, icon, label]) => (
         <NavLink key={to} to={to} end={to === '/app'} className={({ isActive }) => (isActive ? 'on' : '')}>
           <span className="m-tab-ic"><Icon name={icon} />{to === '/app/dialer' && live && <i className="m-live" />}</span><span>{label}</span>
         </NavLink>
@@ -158,17 +159,17 @@ function MHome() {
     <div className="m-stack">
       <section className="m-hero">
         <h2>Good {hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening'}, {me.name.split(' ')[0]}</h2>
-        <p>{me.status === 'available' ? 'You’re Available: calls and new leads come to you.' : me.status === 'offline' ? 'You’re Offline. Switch to Available at the top when you start working.' : 'You’re on a call.'}</p>
+        <p>{me.care && me.status === 'available' ? 'You’re on Customer care: calls come to you, new leads don’t.' : me.status === 'available' ? 'You’re Available: calls and new leads come to you.' : me.status === 'offline' ? 'You’re Offline. Switch to Available at the top when you start working.' : 'You’re on a call.'}</p>
       </section>
       <div className="m-kpis">
         <div><b className="num">{dash.data?.callsToday ?? '–'}</b><small>Calls today</small></div>
         <div><b className="num">{c.queueTotal.toLocaleString()}</b><small>In your queue</small></div>
         <div><b className="num">{today.filter((a) => a.status === 'scheduled').length}</b><small>Appointments today</small></div>
       </div>
-      <button className="btn accent lg m-wide" onClick={() => { if (!c.auto) c.setAuto(true); navigate('/app/dialer'); }} disabled={!c.queue.length && !c.auto}>
+      {!me.care && <><button className="btn accent lg m-wide" onClick={() => { if (!c.auto) c.setAuto(true); navigate('/app/dialer'); }} disabled={!c.queue.length && !c.auto}>
         <Icon name="play" className="sm fill" />{c.auto ? 'Back to the dialer' : `Start dialing · ${c.queueTotal.toLocaleString()} in queue`}
       </button>
-      <button className="btn lg m-wide" onClick={() => navigate('/app/leads')}><Icon name="search" className="sm" />Find a lead</button>
+      <button className="btn lg m-wide" onClick={() => navigate('/app/leads')}><Icon name="search" className="sm" />Find a lead</button></>}
       <section className="panel">
         <div className="panel-h"><h3>Today’s appointments</h3><button className="btn sm ghost" onClick={() => navigate('/app/calendar')}>Calendar</button></div>
         <div className="m-list">
@@ -258,11 +259,13 @@ function MDialer() {
       {!a ? (
         <section className="panel m-dial-idle">
           <div className="ring"><Icon name="phone" /></div>
+          {me.care ? <><h2>Customer care</h2><p className="muted">Incoming calls ring here. Use the dial pad to call a customer.</p></> : <>
           <h2>{c.auto ? (c.nextIn != null ? `Next call in ${c.nextIn}s` : 'Loading next lead…') : 'Power dialer'}</h2>
           <p className="muted">Bliss calls your queue one lead after another. After each call, tap what happened and the next call starts on its own.</p>
           {c.auto
             ? <div className="m-btns">{c.nextIn != null && <button className="btn accent lg" onClick={c.callNextNow}><Icon name="phone" className="sm" />Call now</button>}<button className="btn lg" onClick={() => c.setAuto(false)}><Icon name="pause" className="sm" />Pause</button></div>
             : <button className="btn accent lg m-wide" disabled={!c.queue.length} onClick={() => c.setAuto(true)}><Icon name="play" className="sm fill" />Start dialing · {c.queueTotal.toLocaleString()} in queue</button>}
+          </>}
           <button className="btn m-wide" onClick={() => { setPadErr(''); setPad(true); }}><Icon name="grid" className="sm" />Dial pad</button>
           <small className="muted">{dash.data?.callsToday ?? 0} {(dash.data?.callsToday ?? 0) === 1 ? 'call' : 'calls'} today · goal {me.minCallsPerDay}–{me.maxCallsPerDay}</small>
           {c.voiceReady && <small className="help">Calling from {me.twilioNumber ? pretty(me.twilioNumber) : 'the agency’s main number'}</small>}

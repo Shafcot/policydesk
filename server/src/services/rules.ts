@@ -75,7 +75,7 @@ export async function assignmentPool(lead: Pick<Lead, 'agencyId' | 'line'>, x: E
   const st = await getSettings(lead.agencyId, x);
   if (st.assignRule === 'none') return []; // leads stay unassigned until someone takes them
   let pool = await x.query.users.findMany({ where: and(eq(users.agencyId, lead.agencyId), eq(users.role, 'agent'), eq(users.active, true)) });
-  pool = pool.filter((u) => !u.inviteToken);
+  pool = pool.filter((u) => !u.inviteToken && !u.care); // Customer care never gets new leads
   if (st.assignRule === 'line') pool = pool.filter((u) => u.lines.includes(lead.line));
   if (!opts.bulk) {
     if (st.skipOffline) pool = pool.filter((u) => u.status !== 'offline');

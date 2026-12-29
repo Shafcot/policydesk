@@ -21,8 +21,11 @@ usersRouter.get('/', ah<AuthedRequest>(async (req, res) => {
 }));
 
 usersRouter.patch('/me/status', ah<AuthedRequest>(async (req, res) => {
-  const { status } = z.object({ status: z.enum(AGENT_STATUSES) }).parse(req.body);
-  const [u] = await updateReturning(db, users, { status }, eq(users.id, req.user.id));
+  // "care" = Customer care: takes calls like Available, but gets no new leads and no Power Dialer.
+  // Automatic changes (on a call / back) send only `status`, so they keep Customer care on.
+  const b = z.object({ status: z.enum([...AGENT_STATUSES, 'care']), care: z.boolean().optional() }).parse(req.body);
+  const set = b.status === 'care' ? { status: 'available' as const, care: true } : { status: b.status, ...(b.care !== undefined ? { care: b.care } : {}) };
+  const [u] = await updateReturning(db, users, set, eq(users.id, req.user.id));
   res.json(publicUser(u));
 }));
 

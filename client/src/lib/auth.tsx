@@ -50,5 +50,5 @@ export function useMe() {
   if (!user) throw new Error('useMe without a user');
   // Everyone on the team gets the full (Super Admin) screens. `isSuperAdmin` guards only inviting/removing people,
   // roles, integrations, phone numbers and deleting.
-  return { me: user, isAdmin: true, isSuperAdmin: user.role === 'admin' };
+  return { me: user, isAdmin: true, isSuperAdmin: user.role === 'admin', isCare: !!user.care };
 }

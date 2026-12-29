@@ -61,6 +61,8 @@ export const users = mysqlTable('users', {
   passwordHash: text('password_hash'),
   role: roleEnum('role').notNull().default('agent'),
   status: agentStatusEnum('status').notNull().default('offline'),
+  /** Customer care: never gets new leads or the Power Dialer; still takes calls. The person switches it on with their status. */
+  care: boolean('care').notNull().default(false),
   lines: jsonOf<string[]>('lines', () => []),
   hoursStart: varchar('hours_start', { length: 5 }).notNull().default('08:00'),
   hoursEnd: varchar('hours_end', { length: 5 }).notNull().default('17:00'),

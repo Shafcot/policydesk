@@ -47,7 +47,7 @@ export type Role = 'admin' | 'agent';
 export type AgentStatus = 'available' | 'oncall' | 'offline';
 
 export type User = {
-  id: string; agencyId: string; name: string; email: string; phone: string | null; role: Role; status: AgentStatus;
+  id: string; agencyId: string; name: string; email: string; phone: string | null; role: Role; status: AgentStatus; /** Customer care: no new leads, no Power Dialer, still takes calls. */ care?: boolean;
   lines: string[]; hoursStart: string; hoursEnd: string; daysOff: string[]; minCallsPerDay: number; maxCallsPerDay: number;
   monthlyTarget: number; active: boolean; createdAt: string; callsToday?: number; invited?: boolean; bookingSlug: string | null; notifyByEmail: boolean; twilioNumber?: string | null; calendarEmail?: string | null;
   /** On reports, targets and leaderboards (everyone, unless the Super Admin switched them off). */
