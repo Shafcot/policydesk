@@ -51,7 +51,7 @@ callsRouter.get('/calls/transfer-targets', ah<AuthedRequest>(async (req, res) =>
   const team = await db.query.users.findMany({ where: and(eq(users.agencyId, req.user.agencyId), eq(users.active, true)) });
   const contacts = await db.query.speedDialContacts.findMany({ where: and(eq(speedDialContacts.agencyId, req.user.agencyId), or(eq(speedDialContacts.shared, true), eq(speedDialContacts.userId, req.user.id))) });
   res.json({
-    users: team.filter((u) => u.id !== req.user.id && !u.inviteToken).map((u) => ({ id: u.id, name: u.name, role: u.role, status: u.status })),
+    users: team.filter((u) => u.id !== req.user.id && !u.inviteToken).map((u) => ({ id: u.id, name: u.name, role: u.role, status: u.status, care: u.care })),
     contacts: contacts.map((c) => ({ id: c.id, name: c.name, phone: c.phone })),
   });
 }));
