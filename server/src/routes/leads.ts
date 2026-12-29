@@ -72,7 +72,6 @@ leadsRouter.get('/count', ah<AuthedRequest>(async (req, res) => {
 }));
 
 leadsRouter.get('/', ah<AuthedRequest>(async (req, res) => {
-  if (req.user.care) throw forbidden('Customer care works with customers, not the leads list');
   const f = ListQuery.parse(req.query);
   const rows = await db.select().from(leads).where(listWhere(f, req.user)).orderBy(desc(leads.createdAt), desc(leads.id)).limit(f.limit).offset((f.page - 1) * f.limit);
 
@@ -330,8 +329,6 @@ leadsRouter.post('/:id/notes', ah<AuthedRequest>(async (req, res) => {
  */
 const QUEUE_PER_BUCKET = 50;
 leadsRouter.get('/queue/mine', ah<AuthedRequest>(async (req, res) => {
-  // Customer care has no Power Dialer.
-  if (req.user.care) return req.query.v === '2' ? res.json({ counts: { new: 0, callback: 0, followup: 0, retry: 0 }, total: 0, items: [] }) : res.json([]);
   const st = await getSettings(req.user.agencyId);
   const eod = new Date(localAt(st.timezone, 1, 0, 0).getTime() - 1); // end of today, agency time
   const now = Date.now();

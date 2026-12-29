@@ -1,6 +1,6 @@
 import { RingCentralLink } from './RingCentralLink';
 import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, qs } from '../lib/api';
 import { useAuth, useMe } from '../lib/auth';
@@ -49,20 +49,14 @@ const NAV: [string, NavItem[]][] = [
   ]],
 ];
 
-/** The pages Customer care can open. */
-const CARE_PAGES = ['/customers', '/inbox', '/dialer', '/call-log', '/calendar'];
-
 export function Shell() {
   const { agency } = useAuth();
   useTeam();
   useLiveUpdates(true);
-  const { isSuperAdmin: isAdmin, isCare } = useMe();
+  const { isSuperAdmin: isAdmin } = useMe();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
-  const navigate = useNavigate();
   useEffect(() => setOpen(false), [loc.pathname]);
-  // Customer care sees only customers, inbox, calls and calendar.
-  useEffect(() => { if (isCare && !CARE_PAGES.some((p) => loc.pathname === p || loc.pathname.startsWith(`${p}/`))) navigate('/customers', { replace: true }); }, [isCare, loc.pathname, navigate]);
   const brand = agency?.brandName ?? 'Bliss';
   return (
     <CallProvider>
@@ -71,13 +65,13 @@ export function Shell() {
         <Link to="/" className="brand" aria-label="Home" style={{ textDecoration: 'none' }}><img className="brand-logo" src="/brand/bliss-mark.png" alt="" /><div><b>{brand}</b><small>{agency?.name}</small></div></Link>
         <nav className="nav">
           {NAV.map(([group, items]) => {
-            const vis = items.filter((i) => (!i.admin || isAdmin) && (!isCare || CARE_PAGES.includes(i.to)));
+            const vis = items.filter((i) => !i.admin || isAdmin);
             if (!vis.length) return null;
             return (
               <div className="nav-group" key={group}><span>{group}</span>
                 {vis.map((i) => (
                   <NavLink key={i.to} to={i.to} end={i.to === '/'} className={({ isActive }) => (isActive ? 'on' : '')}>
-                    <Icon name={i.icon} /><span>{isCare && i.to === '/dialer' ? 'Calls' : i.label}</span>
+                    <Icon name={i.icon} /><span>{i.label}</span>
                   </NavLink>
                 ))}
               </div>
@@ -125,7 +119,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
       <button className="icon-btn menu-btn" onClick={onMenu} aria-label="Menu"><Icon name="menu" /></button>
       <GlobalSearch />
       <div className="top-actions">
-        {!isCare && <button className="btn primary" onClick={() => setNewLead(true)}><Icon name="plus" className="sm" /><span className="hide-sm">New lead</span></button>}
+        <button className="btn primary" onClick={() => setNewLead(true)}><Icon name="plus" className="sm" /><span className="hide-sm">New lead</span></button>
         <button className="icon-btn theme-toggle" onClick={themeCtl.toggle} title={themeCtl.theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} aria-label={themeCtl.theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}><Icon name={themeCtl.theme === 'dark' ? 'sun' : 'moon'} /></button>
         <button className="icon-btn" title="Speed dial" aria-label="Speed dial" onClick={() => setSpeed(true)}><Icon name="grid" /></button>
         <div style={{ position: 'relative' }}>
@@ -146,7 +140,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
         <div style={{ position: 'relative' }}>
           <button className="me" style={{ background: 'none', border: 0, cursor: 'pointer' }} onClick={() => setMenuOpen((o) => !o)} aria-label="Account">
             <Avatar name={me.name} color={isAdmin ? '--accent' : colorFor(me.id)} />
-            <div style={{ textAlign: 'left' }}><b>{me.name}</b><small>{isAdmin ? 'Super Admin' : isCare ? 'Customer care' : 'Agent'}</small></div>
+            <div style={{ textAlign: 'left' }}><b>{me.name}</b><small>{isAdmin ? 'Super Admin' : 'Agent'}</small></div>
           </button>
           {menuOpen && (
             <Popover onClose={() => setMenuOpen(false)}>

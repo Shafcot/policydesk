@@ -26,7 +26,7 @@ const LABEL = { new: 'New lead', callback: 'Call-back', followup: 'Follow-up', r
  * and the app times the call. The call itself lives in the app-wide call manager (see lib/calls.tsx).
  */
 export function Dialer() {
-  const { me, isAdmin, isSuperAdmin, isCare } = useMe();
+  const { me, isAdmin, isSuperAdmin } = useMe();
   const c = useCalls();
   const toast = useToast();
   const openLead = useOpenLead();
@@ -77,7 +77,6 @@ export function Dialer() {
             {!a ? (
               <div className="dial-idle">
                 <div className="ring"><Icon name="phone" /></div>
-                {isCare ? <><h2>Customer care</h2><p className="muted" style={{ maxWidth: 440 }}>Incoming calls ring here. Use the dial pad or speed dial to call a customer, and the call log, missed calls and voicemails below.</p></> : <>
                 <h2>{c.auto ? (c.nextIn != null ? `Next call in ${c.nextIn}s` : 'Loading next lead…') : 'Power dialer'}</h2>
                 <p className="muted" style={{ maxWidth: 440 }}>Loads the next lead, locks it so no one else calls it, and times the call. Pick a result and the next lead loads automatically. Use the dial pad to call any number.</p>
                 {c.auto
@@ -85,7 +84,6 @@ export function Dialer() {
                     {c.nextIn != null && <button className="btn accent lg" onClick={c.callNextNow}><Icon name="phone" className="sm" />Call now</button>}
                     <button className="btn lg" onClick={() => c.setAuto(false)}><Icon name="pause" className="sm" />Pause dialing</button></div>
                   : <button className="btn accent lg" disabled={!items.length} onClick={() => c.setAuto(true)}><Icon name="play" className="sm fill" />Start dialing · {c.queueTotal.toLocaleString()} in queue</button>}
-                </>}
                 {!isSuperAdmin && <div style={{ width: 'min(360px,100%)' }}><div className="row between"><small className="muted">Calls today</small><small className="num">{calls} · min {me.minCallsPerDay} · max {me.maxCallsPerDay}</small></div><Bar value={pct(calls, me.maxCallsPerDay)} /></div>}
                 {c.voiceReady && <small className="help">Calling from {me.twilioNumber ? pretty(me.twilioNumber) : 'the agency’s default number'}</small>}
               </div>
@@ -140,7 +138,6 @@ export function Dialer() {
             <p className="help" style={{ marginTop: 10 }}>Unreached numbers go back in the queue next shift. New leads jump to the front of the queue.</p>
           </div></section>
         </div>
-        {!isCare && (
         <section className="panel dial-queue">
           <div className="panel-h"><h2>Queue</h2><small className="muted">{c.queueTotal.toLocaleString()} leads</small></div>
           <div className="panel-b" style={{ paddingTop: 0, paddingBottom: 8 }}>
@@ -168,7 +165,6 @@ export function Dialer() {
           })}
           </div>
         </section>
-        )}
       </div>
       {speed && <SpeedDial onClose={() => setSpeed(false)} onCall={(l) => { setSpeed(false); void c.callLead(l); }} onDial={(n) => { setSpeed(false); void c.callNumber(n).then((e) => { if (e) toast(e, 'alert'); }); }} />}
       {pad && <Modal title={a ? callName(a) : 'Dial pad'} onClose={() => setPad(false)}>
