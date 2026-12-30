@@ -52,7 +52,10 @@ webhooks.post('/twilio/recording', form, requireTwilioSignature, ah(async (req, 
 
 webhooks.post('/twilio/sms', form, requireTwilioSignature, ah(async (req, res) => {
   const lead = await leadByPhone(String(req.body.From ?? ''));
-  if (lead) await receiveReply(lead.id, 'sms', String(req.body.Body ?? ''));
+  // Pictures and files sent by text (MMS) arrive as MediaUrl0…N with their content types.
+  const n = Math.min(Number(req.body.NumMedia ?? 0) || 0, 10);
+  const media = Array.from({ length: n }, (_, i) => ({ url: String(req.body[`MediaUrl${i}`] ?? ''), type: String(req.body[`MediaContentType${i}`] ?? '') })).filter((m) => /^https:\/\/api\.twilio\.com\//.test(m.url));
+  if (lead) await receiveReply(lead.id, 'sms', String(req.body.Body ?? ''), undefined, { media, providerId: req.body.MessageSid ? String(req.body.MessageSid) : undefined });
   res.type('text/xml').send(messagingResponse().toString()); // empty reply; Twilio Advanced Opt-Out handles STOP confirmations
 }));
 

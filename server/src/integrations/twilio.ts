@@ -60,6 +60,12 @@ export async function fetchRecording(url: string): Promise<Response> {
   return fetch(mp3, { headers: { authorization: `Basic ${Buffer.from(`${t.accountSid}:${t.authToken}`).toString('base64')}` } });
 }
 
+/** A picture or file someone texted in (Twilio MMS media), fetched with the account's credentials. */
+export async function fetchTwilioMedia(url: string): Promise<Response> {
+  const t = cfg.twilio();
+  return fetch(url, { redirect: 'follow', headers: { authorization: `Basic ${Buffer.from(`${t.accountSid}:${t.authToken}`).toString('base64')}` } });
+}
+
 export const voiceResponse = () => new twilio.twiml.VoiceResponse();
 export const messagingResponse = () => new twilio.twiml.MessagingResponse();
 export { enabled };
