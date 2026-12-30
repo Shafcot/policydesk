@@ -1,6 +1,7 @@
 // Call UI shared across pages: the floating call bar (stays on screen while browsing), the incoming-call banner,
 // in-call controls, the transfer picker and the admin's live-calls list (listen in / whisper).
 import { useState } from 'react';
+import { Attachments } from './Attachments';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import type { LeadDetail } from '../lib/domain';
@@ -81,7 +82,7 @@ function CallMessage({ call, channel: initial, onClose }: { call: ActiveCall; ch
       <div className="seg" style={{ marginBottom: 10 }}>{(['sms', 'email'] as const).map((k) => <button key={k} className={channel === k ? 'on' : ''} onClick={() => setChannel(k)}>{k === 'sms' ? 'Text' : 'Email'}</button>)}</div>
       {!l ? <p className="muted">Loading…</p> : <>
         {thread.length > 0 && <div className="thread" style={{ maxHeight: 220, overflow: 'auto', marginBottom: 10 }}>
-          {thread.map((m) => <div key={m.id} className={`bubble ${m.direction} ${channel === 'email' ? 'email' : ''}`}>{m.subject && <span className="subj">{m.subject}</span>}{m.body}<small>{fdt(m.createdAt)}</small></div>)}
+          {thread.map((m) => <div key={m.id} className={`bubble ${m.direction} ${channel === 'email' ? 'email' : ''}`}>{m.subject && <span className="subj">{m.subject}</span>}{m.body}<Attachments m={m} /><small>{fdt(m.createdAt)}</small></div>)}
         </div>}
         <Composer lead={l} channel={channel} />
       </>}

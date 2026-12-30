@@ -27,3 +27,11 @@ export function readUnsubToken(t: string): { kind: 'lead' | 'customer'; id: stri
 /** Email open-tracking image: /api/public/o/<messageId>.<sig>.gif */
 export const openToken = (messageId: string) => `${messageId}.${sig(`open:${messageId}`).slice(0, 16)}`;
 export const readOpenToken = (t: string) => { const [id, s] = t.split('.'); return id && s && openToken(id) === t ? id : null; };
+
+/** A text's attachments as signed links the browser can open (no Twilio credentials leave the server). */
+export function withAttachments<T extends { id: string; media?: string | null }>(m: T): Omit<T, 'media'> & { attachments: { type: string; url: string }[] } {
+  const { media, ...rest } = m;
+  let list: { type?: string }[] = [];
+  try { list = media ? JSON.parse(media) : []; } catch { list = []; }
+  return { ...rest, attachments: list.map((x, i) => ({ type: String(x.type ?? ''), url: signPath(`/media/mms/${m.id}/${i}`, 0) })) };
+}

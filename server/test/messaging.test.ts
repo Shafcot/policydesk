@@ -45,6 +45,20 @@ describe('messaging and automations', () => {
     expect(runs.body.some((x: { stopReason: string | null }) => x.stopReason === 'reply')).toBe(true);
   });
 
+  it('keeps pictures and files people text in (MMS) and shows them as signed links', async () => {
+    const lead = await newLead();
+    const url = 'https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages/MMtest/Media/MEtest';
+    const r = await twilioPost('/webhooks/twilio/sms', { From: `+1${lead.phone.replace(/\D/g, '')}`, Body: 'Here is my driver record', NumMedia: '2', MediaUrl0: url, MediaContentType0: 'image/jpeg', MediaUrl1: 'https://evil.example.com/x', MediaContentType1: 'text/html', MessageSid: 'SMmms1' });
+    expect(r.status).toBe(200);
+    const detail = (await (await as(ADMIN)).get(`/api/leads/${lead.id}`)).body;
+    const m = detail.messages.find((x: { body: string }) => x.body === 'Here is my driver record');
+    expect(m.media).toBeUndefined();
+    expect(m.attachments).toHaveLength(1); // only Twilio's own media links are kept
+    expect(m.attachments[0].type).toBe('image/jpeg');
+    expect(m.attachments[0].url).toMatch(/^\/media\/mms\/.+\/0\?exp=/);
+    expect((await request(app).get(`/media/mms/${m.id}/0`)).status).toBe(403); // unsigned
+  });
+
   it('opts a lead out when they text STOP and blocks further messages', async () => {
     const lead = await newLead();
     await twilioPost('/webhooks/twilio/sms', { From: `+1${lead.phone.replace(/\D/g, '')}`, Body: 'STOP' });

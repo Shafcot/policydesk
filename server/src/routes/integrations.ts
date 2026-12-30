@@ -16,7 +16,7 @@ import { testGhl } from '../integrations/ghl.js';
 import { cert, deleteApp, initializeApp } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
 import { signPath, verifyPath, readOpenToken, readUnsubToken } from '../integrations/signed.js';
-import { fetchRecording, voiceToken } from '../integrations/twilio.js';
+import { fetchRecording, fetchTwilioMedia, voiceToken } from '../integrations/twilio.js';
 import { getVisibleLead } from '../services/scope.js';
 import { stopRuns } from '../services/automation.js';
 import { ensureLeadgenSubscription, facebookCatchup, fbHealth } from '../integrations/facebookCatchup.js';
@@ -74,6 +74,27 @@ mediaRouter.get('/media/recordings/:id', ah(async (req, res) => {
   const r = await fetchRecording(call.recordingUrl).catch(() => null);
   if (!r?.ok) return res.status(502).type('text/plain').send('Recording is not available right now');
   res.setHeader('content-type', /^audio\//.test(r.headers.get('content-type') ?? '') ? r.headers.get('content-type')! : 'audio/mpeg');
+  res.setHeader('cache-control', 'private, max-age=3600');
+  res.send(Buffer.from(await r.arrayBuffer()));
+}));
+/** A picture or file a customer texted in (signed link, like recordings). */
+mediaRouter.get('/media/mms/:id/:n', ah(async (req, res) => {
+  const path = `/media/mms/${req.params.id}/${req.params.n}`;
+  if (!verifyPath(path, String(req.query.exp ?? ''), String(req.query.sig ?? ''))) return res.sendStatus(403);
+  const msg = await db.query.messages.findFirst({ where: eq(messages.id, String(req.params.id)) });
+  let item: { url?: string; type?: string } | undefined;
+  try { item = (JSON.parse(msg?.media ?? '[]') as { url?: string; type?: string }[])[Number(req.params.n)]; } catch { item = undefined; }
+  if (!item?.url || !/^https:\/\/api\.twilio\.com\//.test(item.url)) return res.sendStatus(404);
+  const r = await fetchTwilioMedia(item.url).catch(() => null);
+  if (!r?.ok) return res.status(502).type('text/plain').send('This attachment is not available right now');
+  const type = r.headers.get('content-type') || item.type || 'application/octet-stream';
+  const ext = (type.split('/')[1] ?? 'bin').split(';')[0].replace('jpeg', 'jpg').replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'bin';
+  // Only plain pictures, PDFs, audio and video open in the browser; anything else (e.g. SVG/HTML) downloads, so it can't run on our site.
+  const safe = /^(image\/(jpe?g|png|gif|webp|heic|heif|bmp)|application\/pdf|audio\/[\w.+-]+|video\/[\w.+-]+)$/i.test(type.split(';')[0].trim());
+  res.setHeader('content-type', safe ? type : 'application/octet-stream');
+  res.setHeader('content-disposition', `${safe ? 'inline' : 'attachment'}; filename="attachment-${Number(req.params.n) + 1}.${ext}"`);
+  if (!safe) res.setHeader('content-security-policy', "default-src 'none'; sandbox");
+  res.setHeader('x-content-type-options', 'nosniff');
   res.setHeader('cache-control', 'private, max-age=3600');
   res.send(Buffer.from(await r.arrayBuffer()));
 }));
