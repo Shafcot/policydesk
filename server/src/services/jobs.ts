@@ -24,6 +24,7 @@ import { cfg, enabled } from '../integrations/settings.js';
 import { last10 } from '../integrations/phone.js';
 import { lastDriveBackup, runDriveBackup } from '../integrations/gdrive.js';
 import { receiveReply } from './inbound.js';
+import { recoverMms } from '../integrations/mmsRecover.js';
 
 const LOCK_KEY = 4207061; // only one worker process does the work at a time
 
@@ -143,6 +144,7 @@ export async function tick() {
     for (const a of await db.select().from(agencies)) {
       const st = await getSettings(a.id);
       const p = localParts(new Date(), st.timezone);
+      await once('mms_recover', a.id, 'v1', () => recoverMms(a.id)); // one time: pictures texted in before attachments were kept
       if (p.h * 60 + p.min < Number(st.businessOpen.slice(0, 2)) * 60 + Number(st.businessOpen.slice(3))) continue; // daily jobs run after opening time
       await once('auto_moves', a.id, p.date, () => runAutoMoves(a.id));
       await once('renewals', a.id, p.date, () => renewals(a.id));

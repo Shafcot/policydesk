@@ -3,7 +3,7 @@ import { and, lt, lte, asc, desc, eq, gte, inArray, isNotNull, isNull, like, or,
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { appointments, calls, customers, leads, liveCalls, messages, notes, policies, users, voicemails } from '../db/schema.js';
-import { signPath } from '../integrations/signed.js';
+import { signPath, withAttachments } from '../integrations/signed.js';
 import { BAD_REASONS, LOGGABLE_RESULTS, STAGES, agencyLines, lineType } from '../domain.js';
 import { markBad } from '../services/badleads.js';
 import { ah, badRequest, forbidden, HttpError } from '../lib/http.js';
@@ -174,7 +174,7 @@ leadsRouter.get('/:id', ah<AuthedRequest>(async (req, res) => {
     lockedByName: lead.lockedById && lead.lockedById !== req.user.id ? nameOf(lead.lockedById) : null,
     calls: callRows.map((r) => ({ ...r.c, userName: r.userName })),
     notes: noteRows.map((r) => ({ ...r.n, userName: r.userName })),
-    messages: msgRows,
+    messages: msgRows.map(withAttachments),
     appointments: apptRows,
     policies: cust?.policies ?? [],
     voicemails: vmRows.map(({ v, userName }) => ({ id: v.id, createdAt: v.createdAt, durationSec: v.durationSec, fromNumber: v.fromNumber, heardAt: v.heardAt, userName, audio: signPath(`/media/voicemails/${v.id}`, 0) })),

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Attachments } from '../components/Attachments';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
 import { useToast } from '../lib/toast';
@@ -42,7 +43,7 @@ export function Inbox() {
               <div key={c.leadId} className={`conv ${c.leadId === current ? 'on' : ''} ${c.unread ? 'unread' : ''}`} onClick={() => setSel(c.leadId)}>
                 <Avatar name={c.name} color={STG[c.stage].c} />
                 <div className="grow"><b><span>{c.name}</span><time>{ago(c.lastAt)}</time></b>
-                  <p>{c.last?.channel === 'email' ? '✉ ' : ''}{c.last?.direction === 'out' ? 'You: ' : ''}{c.last?.channel === 'email' && c.last.subject ? c.last.subject : c.last?.body}</p></div>
+                  <p>{c.last?.channel === 'email' ? '✉ ' : ''}{c.last?.direction === 'out' ? 'You: ' : ''}{c.last?.channel === 'email' && c.last.subject ? c.last.subject : (c.last?.body || '📎 Attachment')}</p></div>
               </div>
             ))}
             {data && !list.length && <Empty>No conversations</Empty>}
@@ -80,7 +81,7 @@ function Thread({ leadId, filter }: { leadId: string; filter: Filter }) {
       <div className="scroll" ref={scroller}><div className="thread">
         {msgs.map((m) => (
           <div key={m.id} className={`bubble ${m.direction} ${m.channel === 'email' ? 'email' : ''}`}>
-            {m.channel === 'email' && <span className="subj">✉ {m.subject}</span>}{m.body}
+            {m.channel === 'email' && <span className="subj">✉ {m.subject}</span>}{m.body}<Attachments m={m} />
             <small>{m.channel.toUpperCase()} · {fdt(m.createdAt)}{m.automated ? ' · automation' : ''}<MsgTicks m={m} /><DeleteEntry sep path={`/messages/${m.id}`} what="message" leadId={leadId} /></small>
           </div>
         ))}

@@ -189,6 +189,8 @@ export const messages = mysqlTable('messages', {
   readAt: ts('read_at'),
   /** Email only: when the customer first opened it (the tracking image loaded). */
   openedAt: ts('opened_at'),
+  /** Picture/file attachments on a text (MMS): JSON list of { url, type } as Twilio gave them. Served through /media/mms. */
+  media: text('media'),
   createdAt: createdAt(),
 }, (t) => ({ i0: index('messages_lead_idx').on(t.leadId) }));
 

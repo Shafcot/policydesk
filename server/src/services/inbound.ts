@@ -7,14 +7,15 @@ import { aiConverse } from './aichat.js';
 import { emitLead } from './realtime.js';
 import { getSettings, notify } from './rules.js';
 
-export async function receiveReply(leadId: string, channel: 'sms' | 'email', body: string, subject?: string) {
+export type MediaItem = { url: string; type: string };
+export async function receiveReply(leadId: string, channel: 'sms' | 'email', body: string, subject?: string, extra?: { media?: MediaItem[]; providerId?: string }) {
   const lead = await db.query.leads.findFirst({ where: eq(leads.id, leadId) });
   if (!lead) return null;
   const st = await getSettings(lead.agencyId);
   const name = `${lead.firstName} ${lead.lastName}`;
-  const isStop = st.optOutKeywords.includes(body.trim().toUpperCase());
+  const isStop = !!body.trim() && st.optOutKeywords.includes(body.trim().toUpperCase());
   await db.transaction(async (tx) => {
-    await tx.insert(messages).values({ leadId, channel, direction: 'in', body, subject: subject ?? null, status: 'received' });
+    await tx.insert(messages).values({ leadId, channel, direction: 'in', body, subject: subject ?? null, status: 'received', media: extra?.media?.length ? JSON.stringify(extra.media) : null, providerId: extra?.providerId ?? null });
     if (isStop) {
       // SOW 6 opt-out: removed from all messages, every running automation stops.
       await tx.update(leads).set({ optOut: true, updatedAt: new Date() }).where(eq(leads.id, leadId));
