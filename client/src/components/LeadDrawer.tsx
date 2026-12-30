@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Attachments } from './Attachments';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
@@ -241,7 +242,7 @@ function DrawerBody({ id, onClose, embedded }: { id: string; onClose?: () => voi
                 <div className="thread">
                   {(tab === 'sms' ? sms : emails).map((m) => (
                     <div key={m.id} className={`bubble ${m.direction} ${tab === 'email' ? 'email' : ''}`}>
-                      {m.subject && <span className="subj">{m.subject}</span>}{m.body}<small>{fdt(m.createdAt)}{m.automated ? ' · automation' : ''}<MsgTicks m={m} /><DeleteEntry sep path={`/messages/${m.id}`} what="message" leadId={l.id} /></small>
+                      {m.subject && <span className="subj">{m.subject}</span>}{m.body}<Attachments m={m} /><small>{fdt(m.createdAt)}{m.automated ? ' · automation' : ''}<MsgTicks m={m} /><DeleteEntry sep path={`/messages/${m.id}`} what="message" leadId={l.id} /></small>
                     </div>
                   ))}
                   {!(tab === 'sms' ? sms : emails).length && <p className="muted">No messages yet.</p>}
